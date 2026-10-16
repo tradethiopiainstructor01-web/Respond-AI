@@ -11,15 +11,22 @@ const HOLDING_REPLY = {
 
 const ETHIOPIC = /[ሀ-፿]/;
 
+/** Fixed, safe holding text. Only used when the AI's own "let me check" reply looks unsafe. */
 export function holdingReply(incomingText: string): string {
   return ETHIOPIC.test(incomingText) ? HOLDING_REPLY.am : HOLDING_REPLY.en;
 }
 
+// An unsure reply must not contain figures: prices, dates, times, quantities.
+const FIGURES = /[0-9፩-፼]|\b(birr|etb|usd|dollars?|percent)\b|[$€£%]|ብር/i;
+
 export type GeneratedReply = {
-  /** The text that should actually be sent. */
-  reply: string;
+  /**
+   * The text to send, or null when nothing should be sent
+   * (the AI was unavailable; the message is only flagged for follow-up).
+   */
+  reply: string | null;
   handledBy: "ai" | "needs-human";
-  /** Why the holding reply was used, for logs and the test page. */
+  /** Why the message needs a human, for the dashboard and the test page. */
   reason?: string;
   /** Which AI provider was asked. */
   provider?: string;
@@ -36,15 +43,11 @@ export async function generateReply(args: {
 }): Promise<GeneratedReply> {
   const provider = aiProvider();
   const label = providerLabel(provider);
-  const fallback = (reason: string): GeneratedReply => ({
-    reply: holdingReply(args.text),
-    handledBy: "needs-human",
-    reason,
-    provider: label,
-  });
+  // AI unavailable → send nothing, just flag it for the staff member.
+  const noReply = (reason: string): GeneratedReply => ({ reply: null, handledBy: "needs-human", reason, provider: label });
 
   if (!hasAIKey(provider)) {
-    return fallback(`The ${label} API key (${provider === "gemini" ? "GEMINI_API_KEY" : "OPENAI_API_KEY"}) isn't set up yet.`);
+    return noReply(`The ${label} API key (${provider === "gemini" ? "GEMINI_API_KEY" : "OPENAI_API_KEY"}) isn't set up yet.`);
   }
 
   try {
@@ -60,14 +63,25 @@ export async function generateReply(args: {
       }),
     };
     const result = provider === "gemini" ? await askGemini(request) : await askOpenAI(request);
+    if (!result.ok) return noReply(result.reason);
 
-    if (!result.ok) return fallback(result.reason);
-    if (!result.output.confident) return fallback("The assistant wasn't sure, so it asked for a human.");
     const reply = result.output.reply.trim();
-    if (!reply) return fallback("The model returned an empty reply.");
-    return { reply, handledBy: "ai", provider: label };
+    if (result.output.confident) {
+      return reply ? { reply, handledBy: "ai", provider: label } : noReply("The AI returned an empty reply.");
+    }
+
+    // Not sure: send the AI's own "let me check" reply, unless it slipped in figures.
+    const safe = reply && !FIGURES.test(reply);
+    return {
+      reply: safe ? reply : holdingReply(args.text),
+      handledBy: "needs-human",
+      reason: safe
+        ? "The assistant wasn't sure, so it said it would check and flagged this for you."
+        : "The assistant wasn't sure; its reply contained figures, so a standard holding message was used instead.",
+      provider: label,
+    };
   } catch (err) {
     console.error("generateReply failed", err);
-    return fallback("Unexpected error while generating the reply.");
+    return noReply("Unexpected error while generating the reply.");
   }
 }

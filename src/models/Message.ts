@@ -15,6 +15,8 @@ const MessageSchema = new Schema(
     direction: { type: String, enum: ["in", "out"], required: true },
     handledBy: { type: String, enum: HANDLED_BY }, // unset for outgoing messages
     aiReply: { type: String, default: "" },
+    // Why it needs a human (e.g. "AI was busy, no reply sent").
+    note: { type: String, default: "" },
     // Lets staff tick off "needs human follow-up" items.
     followUpDone: { type: Boolean, default: false },
   },

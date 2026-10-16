@@ -84,7 +84,10 @@ export default async function MessagesPage({ searchParams }: PageProps<"/message
                     <p className="mb-1 text-xs font-semibold text-gold-600">Assistant replied</p>
                     <p className="whitespace-pre-line">{m.aiReply}</p>
                   </div>
+                ) : m.handledBy === "needs-human" && m.direction === "in" ? (
+                  <p className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700">No reply was sent. Please answer personally.</p>
                 ) : null}
+                {m.handledBy === "needs-human" && m.note ? <p className="mt-2 text-xs text-slate-500">Why: {m.note}</p> : null}
                 {m.handledBy === "needs-human" ? (
                   <ActionForm action={markFollowUpDoneAction} className="mt-3">
                     <input type="hidden" name="id" value={String(m._id)} />

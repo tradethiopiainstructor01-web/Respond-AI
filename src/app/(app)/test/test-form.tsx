@@ -85,18 +85,30 @@ function Result({ state }: { state: Extract<TestState, { ok: true }> }) {
   return (
     <div className="space-y-3 text-sm">
       <div className="flex flex-wrap gap-2">
-        {result.handledBy === "ai" ? <Badge color="green">Confident reply</Badge> : <Badge color="gold">Needs human follow-up</Badge>}
+        {result.reply === null ? (
+          <Badge color="red">No reply: AI unavailable</Badge>
+        ) : result.handledBy === "ai" ? (
+          <Badge color="green">Confident reply</Badge>
+        ) : (
+          <Badge color="gold">Says it will check · needs your follow-up</Badge>
+        )}
         {paused ? <Badge color="red">Would not send: assistant paused</Badge> : null}
       </div>
-      {paused ? (
+      {paused && result.reply !== null ? (
         <p className="text-slate-600">
           {!preview.globalAiEnabled ? "AI replies are paused for the whole company." : "Your assistant is paused."} Here is what it would
           send once switched on:
         </p>
       ) : null}
-      <div className="rounded-lg border-l-4 border-gold-500 bg-gold-100/50 px-3 py-2">
-        <p className="whitespace-pre-line">{result.reply}</p>
-      </div>
+      {result.reply === null ? (
+        <p className="rounded-lg bg-red-50 px-3 py-2 text-red-700">
+          Nothing would be sent to the sender. The message would only be flagged for you on the dashboard.
+        </p>
+      ) : (
+        <div className="rounded-lg border-l-4 border-gold-500 bg-gold-100/50 px-3 py-2">
+          <p className="whitespace-pre-line">{result.reply}</p>
+        </div>
+      )}
       {result.reason ? <p className="text-xs text-slate-500">Why: {result.reason}</p> : null}
       {result.provider ? <p className="text-xs text-slate-400">AI: {result.provider}</p> : null}
       {result.handledBy === "needs-human" ? (

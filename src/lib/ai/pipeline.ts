@@ -122,6 +122,7 @@ export type HandleOutcome =
   | { status: "duplicate" }
   | { status: "skipped-exception" }
   | { status: "replied"; handledBy: "ai" | "needs-human" }
+  | { status: "no-reply" }
   | { status: "send-failed" };
 
 /**
@@ -163,7 +164,8 @@ export async function handleIncoming(
     return { status: "skipped-exception" };
   }
 
-  // 5–7. Build the prompt and ask the AI; low confidence → holding reply.
+  // 5–7. Build the prompt and ask the AI. Unsure → the AI's own "let me
+  //      check" reply; AI unavailable → no reply at all, only a flag.
   const history = await loadHistory(msg.userId, from, doc._id);
   const result = await generateReply({
     knowledge: ctx.knowledge,
@@ -175,14 +177,22 @@ export async function handleIncoming(
     text: msg.text,
   });
 
+  if (result.reply === null) {
+    await Message.updateOne({ _id: doc._id }, { handledBy: "needs-human", note: result.reason ?? "" });
+    return { status: "no-reply" };
+  }
+
   // 8. Send on the same channel and save.
   try {
     await send(result.reply);
   } catch (err) {
     console.error("sending reply failed", err);
-    await Message.updateOne({ _id: doc._id }, { handledBy: "needs-human" });
+    await Message.updateOne({ _id: doc._id }, { handledBy: "needs-human", note: "The reply couldn't be sent on this channel." });
     return { status: "send-failed" };
   }
-  await Message.updateOne({ _id: doc._id }, { handledBy: result.handledBy, aiReply: result.reply });
+  await Message.updateOne(
+    { _id: doc._id },
+    { handledBy: result.handledBy, aiReply: result.reply, note: result.handledBy === "needs-human" ? (result.reason ?? "") : "" },
+  );
   return { status: "replied", handledBy: result.handledBy };
 }
