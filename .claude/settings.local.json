@@ -1,0 +1,13 @@
+{
+  "permissions": {
+    "allow": [
+      "PowerShell(npm view next-auth dist-tags --json)",
+      "PowerShell(npm view next-auth@beta peerDependencies --json)",
+      "PowerShell(npm view mongoose version)",
+      "PowerShell(npm view zod version)",
+      "PowerShell(npm view @anthropic-ai/sdk version)",
+      "PowerShell(npm view bcryptjs version)",
+      "PowerShell(npm view tsx version)"
+    ]
+  }
+}
