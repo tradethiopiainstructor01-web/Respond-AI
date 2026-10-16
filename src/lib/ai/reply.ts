@@ -1,15 +1,8 @@
 import "server-only";
-import OpenAI from "openai";
-import { zodTextFormat } from "openai/helpers/zod";
-import { z } from "zod";
-import { hasOpenAIKey, openaiEnv } from "../env";
+import { aiProvider, hasAIKey, providerLabel } from "../env";
 import { buildInstructions, buildUserMessage, type HistoryEntry, type KnowledgeEntry, type StaffContext } from "./prompt";
+import { askGemini, askOpenAI } from "./providers";
 import type { Channel } from "../constants";
-
-const ReplySchema = z.object({
-  reply: z.string(),
-  confident: z.boolean(),
-});
 
 const HOLDING_REPLY = {
   en: "Thank you for your message. Let me confirm and get back to you shortly.",
@@ -28,12 +21,9 @@ export type GeneratedReply = {
   handledBy: "ai" | "needs-human";
   /** Why the holding reply was used, for logs and the test page. */
   reason?: string;
+  /** Which AI provider was asked. */
+  provider?: string;
 };
-
-let client: OpenAI | undefined;
-function openai(): OpenAI {
-  return (client ??= new OpenAI({ apiKey: openaiEnv().OPENAI_API_KEY }));
-}
 
 export async function generateReply(args: {
   knowledge: KnowledgeEntry[];
@@ -44,18 +34,21 @@ export async function generateReply(args: {
   history: HistoryEntry[];
   text: string;
 }): Promise<GeneratedReply> {
+  const provider = aiProvider();
+  const label = providerLabel(provider);
   const fallback = (reason: string): GeneratedReply => ({
     reply: holdingReply(args.text),
     handledBy: "needs-human",
     reason,
+    provider: label,
   });
 
-  if (!hasOpenAIKey()) return fallback("The OpenAI API key (OPENAI_API_KEY) isn't set up yet.");
+  if (!hasAIKey(provider)) {
+    return fallback(`The ${label} API key (${provider === "gemini" ? "GEMINI_API_KEY" : "OPENAI_API_KEY"}) isn't set up yet.`);
+  }
 
   try {
-    const { OPENAI_MODEL, OPENAI_REASONING_EFFORT } = openaiEnv();
-    const response = await openai().responses.parse({
-      model: OPENAI_MODEL,
+    const request = {
       instructions: buildInstructions(args.knowledge, args.staff),
       input: buildUserMessage({
         channel: args.channel,
@@ -65,36 +58,15 @@ export async function generateReply(args: {
         history: args.history,
         text: args.text,
       }),
-      text: { format: zodTextFormat(ReplySchema, "assistant_reply") },
-      max_output_tokens: 4000,
-      // Don't keep customer conversations on OpenAI's side.
-      store: false,
-      // All replies share the same long prefix (rules + knowledge) → better cache hits.
-      prompt_cache_key: "staff-assistant-reply",
-      ...(OPENAI_REASONING_EFFORT ? { reasoning: { effort: OPENAI_REASONING_EFFORT } } : {}),
-    });
+    };
+    const result = provider === "gemini" ? await askGemini(request) : await askOpenAI(request);
 
-    if (response.status === "incomplete") {
-      return fallback(`The model's answer was cut off (${response.incomplete_details?.reason ?? "incomplete"}).`);
-    }
-
-    const refused = response.output.some(
-      (item) => item.type === "message" && item.content.some((c) => c.type === "refusal"),
-    );
-    if (refused) return fallback("The model declined to answer.");
-
-    const out = response.output_parsed;
-    if (!out) return fallback("The model's answer could not be read.");
-    if (!out.confident) return fallback("The assistant wasn't sure, so it asked for a human.");
-    const reply = out.reply.trim();
+    if (!result.ok) return fallback(result.reason);
+    if (!result.output.confident) return fallback("The assistant wasn't sure, so it asked for a human.");
+    const reply = result.output.reply.trim();
     if (!reply) return fallback("The model returned an empty reply.");
-
-    return { reply, handledBy: "ai" };
+    return { reply, handledBy: "ai", provider: label };
   } catch (err) {
-    if (err instanceof OpenAI.APIError) {
-      console.error(`OpenAI API error ${err.status}:`, err.message);
-      return fallback(`OpenAI API error (${err.status ?? "network"}): ${err.message}`);
-    }
     console.error("generateReply failed", err);
     return fallback("Unexpected error while generating the reply.");
   }

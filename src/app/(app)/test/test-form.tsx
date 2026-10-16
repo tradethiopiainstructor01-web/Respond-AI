@@ -98,6 +98,7 @@ function Result({ state }: { state: Extract<TestState, { ok: true }> }) {
         <p className="whitespace-pre-line">{result.reply}</p>
       </div>
       {result.reason ? <p className="text-xs text-slate-500">Why: {result.reason}</p> : null}
+      {result.provider ? <p className="text-xs text-slate-400">AI: {result.provider}</p> : null}
       {result.handledBy === "needs-human" ? (
         <p className="text-xs text-slate-500">In real use, this message would be marked &quot;needs follow-up&quot; on your dashboard.</p>
       ) : null}

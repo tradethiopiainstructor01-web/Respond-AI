@@ -11,7 +11,7 @@ const nextConfig: NextConfig = {
       },
     },
   },
-  serverExternalPackages: ["mongoose", "unpdf", "mammoth"],
+  serverExternalPackages: ["mongoose", "unpdf", "mammoth", "@google/genai"],
   experimental: {
     serverActions: {
       // Knowledge documents are uploaded through a Server Action. Vercel

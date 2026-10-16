@@ -5,7 +5,7 @@ import { Types } from "mongoose";
 import { connectDB } from "@/lib/db";
 import { requireUser } from "@/lib/authz";
 import { audit } from "@/lib/audit";
-import { hasOpenAIKey } from "@/lib/env";
+import { aiProvider, hasAIKey } from "@/lib/env";
 import { previewIncoming, type Preview } from "@/lib/ai/pipeline";
 import { objectId, parseForm, TestAssistantSchema, type ActionState } from "@/lib/validation";
 import { User } from "@/models/User";
@@ -47,11 +47,14 @@ export async function testAssistantAction(_prev: TestState, formData: FormData):
   const user = await requireUser();
   const { ok, data, error } = parseForm(TestAssistantSchema, formData);
   if (!ok) return { ok: false, message: error };
-  if (!hasOpenAIKey()) {
+  const provider = aiProvider();
+  if (!hasAIKey(provider)) {
     return {
       ok: false,
       message:
-        "The AI isn't connected yet: OPENAI_API_KEY is missing. Add your OpenAI API key (platform.openai.com → API keys) to .env.local and restart the app.",
+        provider === "gemini"
+          ? "The AI isn't connected yet: GEMINI_API_KEY is missing. Get a key at aistudio.google.com, add it to .env.local / Railway and restart the app."
+          : "The AI isn't connected yet: OPENAI_API_KEY is missing. Add your OpenAI API key (platform.openai.com → API keys) to .env.local / Railway and restart the app.",
     };
   }
 

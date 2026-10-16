@@ -6,7 +6,7 @@ Each TradeEthiopia Group staff member gets a personal AI assistant that replies 
 
 ## Tech stack
 
-Next.js 16 (App Router) · TypeScript · Tailwind CSS 4 · MongoDB Atlas + Mongoose · Auth.js v5 (email + password) · OpenAI API (Responses API, structured outputs) · Vercel
+Next.js 16 (App Router) · TypeScript · Tailwind CSS 4 · MongoDB Atlas + Mongoose · Auth.js v5 (email + password) · Google Gemini or OpenAI (switchable) · Vercel
 
 ## What's in Phase 1
 
@@ -50,6 +50,9 @@ Copy `.env.example` to `.env.local` and fill it in:
 | `MONGODB_URI` | Atlas connection string | Step 1 above |
 | `AUTH_SECRET` | Signs login sessions | `npx auth secret` or `openssl rand -base64 32` |
 | `AUTH_TRUST_HOST` | Lets Auth.js work behind Vercel's proxy | `true` |
+| `AI_PROVIDER` | Which AI writes replies: `gemini` or `openai` | Switch anytime by changing this one setting |
+| `GEMINI_API_KEY` | Google Gemini API key | <https://aistudio.google.com> → Get API key. Enable billing so customer messages aren't used for training. |
+| `GEMINI_MODEL` | Gemini model | Default `gemini-3.8-flash` (older models such as `gemini-2.5-flash` are closed to new users) |
 | `OPENAI_API_KEY` | OpenAI API key | <https://platform.openai.com> → API keys (billing must be set up) |
 | `OPENAI_MODEL` | Model used for replies | Default `gpt-5.5`. Any model your account can use. |
 | `OPENAI_REASONING_EFFORT` | Optional, reasoning models only: `none`, `minimal`, `low`, `medium`, `high` | Default `low` (fast, cheap, fine for short replies). Leave empty if your model rejects it. |
@@ -146,7 +149,7 @@ Remind everyone to add their CEO/COO to the **exception list** using their Teleg
 - Messages the staff member writes themselves are saved as conversation history and never answered.
 - Photos, voice notes and other attachments without text get the polite "let me confirm" reply and are flagged for follow-up.
 - Duplicate deliveries are ignored (message key = business connection + chat + message id).
-- Each contact is limited to 20 AI replies per 10 minutes, so a spammer can't run up the OpenAI bill.
+- Each contact is limited to 20 AI replies per 10 minutes, so a spammer can't run up the AI bill.
 
 ### 6.6 How to test Phase 2
 
@@ -190,7 +193,7 @@ Implemented in `src/lib/ai/pipeline.ts` (`handleIncoming`), shared by the Test p
 3. Save the message. A unique index on `(channel, externalMessageId)` rejects duplicates, so a message is never answered twice.
 4. If the sender is on their exception list → mark `skipped-exception`, **no reply**.
 5. Build the prompt: safety and tone rules + company knowledge (cached) + staff profile and tasks + the last 10 messages with this sender.
-6. OpenAI returns structured JSON `{ reply, confident }`.
+6. The AI (Gemini or OpenAI) returns structured JSON `{ reply, confident }`.
 7. Not confident, refused, malformed or API error → send the fixed polite holding reply (English or Amharic) and mark `needs-human`.
 8. Send on the same channel and save the outcome.
 
@@ -218,7 +221,7 @@ src/
   lib/telegram/              Bot API client, update handler, one-time link codes
   app/(app)/admin/           staff, knowledge, settings, logs (admin only)
   components/                shared UI
-  lib/ai/                    prompt, OpenAI call, exception matching, message pipeline
+  lib/ai/                    prompt, AI providers (Gemini, OpenAI), exception matching, message pipeline
   lib/                       db, env, authz, crypto, rate limiting, audit, validation
   models/                    Mongoose models
 ```
@@ -227,7 +230,7 @@ src/
 
 **Phase 1**
 - [ ] MongoDB Atlas cluster + connection string
-- [ ] OpenAI API key, with billing set up
+- [ ] Google Gemini API key (with billing) or OpenAI API key with credit
 - [ ] Vercel account (+ GitHub account for deployments)
 - [ ] First admin's name, email and password
 - [ ] Initial knowledge base content: company overview, services, office locations and hours, upcoming events, FAQs

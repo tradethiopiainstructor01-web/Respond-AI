@@ -2,15 +2,35 @@ import "server-only";
 import { z } from "zod";
 
 // Each feature validates only the variables it needs, so e.g. saving an
-// encrypted token works before the OpenAI key has been added.
+// encrypted token works before an AI key has been added.
 
 function read<S extends z.ZodType>(group: string, schema: S): z.infer<S> {
   const parsed = schema.safeParse(process.env);
   if (!parsed.success) {
     const problems = parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`);
-    throw new Error(`Missing or invalid settings for ${group} in .env.local / Vercel:\n${problems.join("\n")}`);
+    throw new Error(`Missing or invalid settings for ${group} in .env.local / Railway:\n${problems.join("\n")}`);
   }
   return parsed.data;
+}
+
+// --- AI provider -------------------------------------------------------------
+
+export type AIProvider = "openai" | "gemini";
+
+/**
+ * Which AI writes the replies: AI_PROVIDER="gemini" or "openai".
+ * If it isn't set, Gemini is used when only a Gemini key exists.
+ */
+export function aiProvider(): AIProvider {
+  const v = process.env.AI_PROVIDER?.trim().toLowerCase();
+  if (v === "gemini" || v === "openai") return v;
+  return hasAIKey("gemini") && !hasAIKey("openai") ? "gemini" : "openai";
+}
+
+export const providerLabel = (p: AIProvider) => (p === "gemini" ? "Google Gemini" : "OpenAI");
+
+export function hasAIKey(p: AIProvider = aiProvider()): boolean {
+  return Boolean((p === "gemini" ? process.env.GEMINI_API_KEY : process.env.OPENAI_API_KEY)?.trim());
 }
 
 const OpenAISchema = z.object({
@@ -23,12 +43,22 @@ const OpenAISchema = z.object({
     .transform((v) => v || undefined),
 });
 
+const GeminiSchema = z.object({
+  GEMINI_API_KEY: z.string().min(1, "GEMINI_API_KEY is required (aistudio.google.com → Get API key)"),
+  GEMINI_MODEL: z
+    .string()
+    .trim()
+    .optional()
+    .transform((v) => v || "gemini-3.8-flash"),
+});
+
+export const openaiEnv = () => read("OpenAI", OpenAISchema);
+export const geminiEnv = () => read("Google Gemini", GeminiSchema);
+
+// --- Encryption --------------------------------------------------------------
+
 const EncryptionSchema = z.object({
   ENCRYPTION_KEY: z.string().min(1, "ENCRYPTION_KEY is required"),
 });
 
-export const openaiEnv = () => read("the AI assistant", OpenAISchema);
 export const encryptionEnv = () => read("encryption", EncryptionSchema);
-
-/** True when the OpenAI API key is configured (used to show a friendly notice instead of an error). */
-export const hasOpenAIKey = () => Boolean(process.env.OPENAI_API_KEY?.trim());
