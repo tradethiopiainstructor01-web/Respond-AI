@@ -71,12 +71,38 @@ function readableGeminiError(raw: string): string {
 let geminiClient: GoogleGenAI | undefined;
 const replyJsonSchema = z.toJSONSchema(ReplySchema);
 
-export async function askGemini({ instructions, input }: Request): Promise<ProviderResult> {
-  const { GEMINI_API_KEY, GEMINI_MODEL } = geminiEnv();
+// "Busy" / temporary errors worth retrying: rate limit, overload, server error.
+const RETRYABLE = new Set([429, 500, 503]);
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Asks the main model; if Google says it's busy, waits and retries once,
+ * then tries the backup models (GEMINI_FALLBACK_MODELS) in order.
+ */
+export async function askGemini(request: Request): Promise<ProviderResult> {
+  const { GEMINI_API_KEY, GEMINI_MODEL, GEMINI_FALLBACK_MODELS } = geminiEnv();
   geminiClient ??= new GoogleGenAI({ apiKey: GEMINI_API_KEY });
+
+  const attempts = [GEMINI_MODEL, GEMINI_MODEL, ...GEMINI_FALLBACK_MODELS.filter((m) => m !== GEMINI_MODEL)];
+  let last: ProviderResult = { ok: false, reason: "Gemini didn't answer." };
+  for (let i = 0; i < attempts.length; i++) {
+    if (i === 1) await sleep(1500); // short pause before retrying the main model
+    const result = await askGeminiModel(geminiClient, attempts[i], request);
+    if (result.ok || !result.retryable) return result;
+    console.warn(`Gemini ${attempts[i]} busy (attempt ${i + 1}/${attempts.length}): ${result.reason}`);
+    last = result;
+  }
+  return last;
+}
+
+async function askGeminiModel(
+  client: GoogleGenAI,
+  model: string,
+  { instructions, input }: Request,
+): Promise<ProviderResult & { retryable?: boolean }> {
   try {
-    const response = await geminiClient.models.generateContent({
-      model: GEMINI_MODEL,
+    const response = await client.models.generateContent({
+      model,
       contents: input,
       config: {
         systemInstruction: instructions,
@@ -105,8 +131,9 @@ export async function askGemini({ instructions, input }: Request): Promise<Provi
     return parsed.success ? { ok: true, output: parsed.data } : { ok: false, reason: "The answer had the wrong format." };
   } catch (err) {
     if (err instanceof ApiError) {
-      console.error(`Gemini API error ${err.status}:`, err.message);
-      return { ok: false, reason: `Gemini API error (${err.status}): ${readableGeminiError(err.message)}` };
+      const retryable = RETRYABLE.has(err.status);
+      if (!retryable) console.error(`Gemini API error ${err.status} (${model}):`, err.message);
+      return { ok: false, retryable, reason: `Gemini API error (${err.status}, ${model}): ${readableGeminiError(err.message)}` };
     }
     throw err;
   }

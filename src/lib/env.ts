@@ -50,6 +50,16 @@ const GeminiSchema = z.object({
     .trim()
     .optional()
     .transform((v) => v || "gemini-3.8-flash"),
+  // Backup models tried in order when the main one is overloaded (comma-separated).
+  GEMINI_FALLBACK_MODELS: z
+    .string()
+    .optional()
+    .transform((v) =>
+      (v?.trim() ? v : "gemini-3.7-flash,gemini-3.6-flash")
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean),
+    ),
 });
 
 export const openaiEnv = () => read("OpenAI", OpenAISchema);
