@@ -1,7 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import { after } from "next/server";
 import { getTelegramConfig } from "@/lib/telegram/api";
-import { processUpdate } from "@/lib/telegram/handler";
+import { processCompanyUpdate } from "@/lib/telegram/handler";
 import type { TgUpdate } from "@/lib/telegram/types";
 
 // The AI reply runs after the response, within this time budget.
@@ -33,7 +33,7 @@ export async function POST(request: Request) {
   // Reply 200 straight away so Telegram doesn't retry; do the work afterwards.
   after(async () => {
     try {
-      await processUpdate(update);
+      await processCompanyUpdate(update);
     } catch (err) {
       console.error(`Telegram update ${update.update_id} failed`, err);
     }

@@ -10,6 +10,8 @@ const ChannelConnectionSchema = new Schema(
     // AES-256-GCM via lib/crypto.ts – never store plaintext tokens.
     encryptedAccessToken: { type: String, select: false },
     encryptedRefreshToken: { type: String, select: false },
+    // Staff-owned Telegram bots: the webhook secret Telegram sends back to us.
+    encryptedSecret: { type: String, select: false },
     status: { type: String, enum: CONNECTION_STATUSES, default: "pending" },
     // Human-readable explanation of the status, shown to the staff member.
     statusNote: { type: String, default: "" },
@@ -19,6 +21,7 @@ const ChannelConnectionSchema = new Schema(
 
 ChannelConnectionSchema.index({ channel: 1, "externalIds.businessConnectionId": 1 });
 ChannelConnectionSchema.index({ channel: 1, "externalIds.telegramUserId": 1 });
+ChannelConnectionSchema.index({ channel: 1, "externalIds.botId": 1 });
 
 /** externalIds as a plain object, whether the doc is lean (object) or hydrated (Map). */
 export function externalIdsOf(conn: { externalIds?: unknown } | null | undefined): Record<string, string> {

@@ -1,7 +1,6 @@
 "use server";
 
 import { randomBytes } from "node:crypto";
-import { headers } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { Types } from "mongoose";
@@ -9,6 +8,7 @@ import { connectDB } from "@/lib/db";
 import { encrypt } from "@/lib/crypto";
 import { requireAdmin, requireUser } from "@/lib/authz";
 import { audit } from "@/lib/audit";
+import { appUrl } from "@/lib/app-url";
 import {
   callWithToken,
   clearTelegramConfigCache,
@@ -22,7 +22,7 @@ import {
 import type { TgUser } from "@/lib/telegram/types";
 import { LINK_CODE_TTL_MINUTES, newLinkCode } from "@/lib/telegram/link";
 import type { ActionState } from "@/lib/validation";
-import { ChannelConnection } from "@/models/ChannelConnection";
+import { ChannelConnection, externalIdsOf } from "@/models/ChannelConnection";
 import { CompanyChannel } from "@/models/CompanyChannel";
 
 // ---------------------------------------------------------------------------
@@ -33,11 +33,26 @@ export type LinkState = { ok: false; message: string } | { ok: true; message: st
 
 export async function getTelegramLinkAction(): Promise<LinkState> {
   const user = await requireUser();
-  const config = await getTelegramConfig();
-  if (!config) return { ok: false, message: "Telegram isn't set up yet. Please ask an administrator." };
-
-  const { code, hash, expiresAt } = newLinkCode();
   await connectDB();
+  const { code, hash, expiresAt } = newLinkCode();
+  const message = `Open this link on the phone or computer where you use Telegram, then press Start. It works once and expires in ${LINK_CODE_TTL_MINUTES} minutes.`;
+
+  // Staff with their own bot link their Telegram account through that bot.
+  const own = await ChannelConnection.findOne({ userId: new Types.ObjectId(user.id), channel: "telegram", "externalIds.kind": "own" }).lean();
+  if (own) {
+    await ChannelConnection.updateOne(
+      { _id: own._id },
+      { $set: { "externalIds.linkCodeHash": hash, "externalIds.linkCodeExpiresAt": expiresAt.toISOString() } },
+    );
+    await audit(user, "telegram.link-requested", { type: "user", id: user.id }, "own bot");
+    return { ok: true, message, link: `https://t.me/${externalIdsOf(own).botUsername}?start=${code}` };
+  }
+
+  // The company bot is for admins only; staff connect their own bot.
+  if (user.role !== "admin") return { ok: false, message: "Connect your own bot first." };
+  const config = await getTelegramConfig();
+  if (!config) return { ok: false, message: "The company bot isn't set up yet." };
+
   await ChannelConnection.updateOne(
     { userId: new Types.ObjectId(user.id), channel: "telegram" },
     {
@@ -48,11 +63,7 @@ export async function getTelegramLinkAction(): Promise<LinkState> {
   );
   await audit(user, "telegram.link-requested", { type: "user", id: user.id });
 
-  return {
-    ok: true,
-    message: `Open this link on the phone or computer where you use Telegram, then press Start. It works once and expires in ${LINK_CODE_TTL_MINUTES} minutes.`,
-    link: `https://t.me/${config.username}?start=${code}`,
-  };
+  return { ok: true, message, link: `https://t.me/${config.username}?start=${code}` };
 }
 
 export async function disconnectTelegramAction(): Promise<ActionState> {
@@ -191,10 +202,3 @@ export async function registerTelegramWebhookAction(): Promise<ActionState> {
   return { ok: true, message: `Webhook registered: ${url}` };
 }
 
-async function appUrl(): Promise<string> {
-  if (process.env.APP_URL) return process.env.APP_URL.replace(/\/$/, "");
-  const h = await headers();
-  const host = h.get("x-forwarded-host") ?? h.get("host") ?? "localhost:3000";
-  const proto = h.get("x-forwarded-proto") ?? (host.startsWith("localhost") ? "http" : "https");
-  return `${proto}://${host}`;
-}

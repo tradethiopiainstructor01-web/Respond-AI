@@ -97,8 +97,10 @@ async function call<T>(method: string, body: Record<string, unknown> = {}): Prom
 
 const MAX_TEXT = 4096;
 
-export function sendMessage(args: { chatId: number; text: string; businessConnectionId?: string }) {
-  return call<TgMessage>("sendMessage", {
+export type SendArgs = { chatId: number; text: string; businessConnectionId?: string };
+
+export function sendMessageWith(token: string, args: SendArgs) {
+  return callWithToken<TgMessage>(token, "sendMessage", {
     chat_id: args.chatId,
     text: args.text.slice(0, MAX_TEXT),
     ...(args.businessConnectionId ? { business_connection_id: args.businessConnectionId } : {}),
@@ -106,15 +108,10 @@ export function sendMessage(args: { chatId: number; text: string; businessConnec
   });
 }
 
-export const getBusinessConnection = (id: string) =>
-  call<TgBusinessConnection>("getBusinessConnection", { business_connection_id: id });
+export const getBusinessConnectionWith = (token: string, id: string) =>
+  callWithToken<TgBusinessConnection>(token, "getBusinessConnection", { business_connection_id: id });
 
-export const getMe = () => call<TgUser & { can_connect_to_business?: boolean }>("getMe");
-
-export const getWebhookInfo = () => call<TgWebhookInfo>("getWebhookInfo");
-
-export async function setWebhook(url: string) {
-  const { token, secret } = await requireTelegramConfig();
+export function setWebhookWith(token: string, url: string, secret: string) {
   return callWithToken<boolean>(token, "setWebhook", {
     url,
     secret_token: secret,
@@ -124,3 +121,22 @@ export async function setWebhook(url: string) {
 }
 
 export const deleteWebhook = (token: string) => callWithToken<boolean>(token, "deleteWebhook", {});
+
+// --- The company bot -----------------------------------------------------------
+
+export async function sendMessage(args: SendArgs) {
+  return sendMessageWith((await requireTelegramConfig()).token, args);
+}
+
+export async function getBusinessConnection(id: string) {
+  return getBusinessConnectionWith((await requireTelegramConfig()).token, id);
+}
+
+export const getMe = () => call<TgUser & { can_connect_to_business?: boolean }>("getMe");
+
+export const getWebhookInfo = () => call<TgWebhookInfo>("getWebhookInfo");
+
+export async function setWebhook(url: string) {
+  const { token, secret } = await requireTelegramConfig();
+  return setWebhookWith(token, url, secret);
+}

@@ -20,17 +20,31 @@ export default async function ChannelCatalogPage() {
     CompanyChannel.find({ channel: { $in: ["whatsapp", "facebook", "instagram"] } }, { channel: 1, assignedUserId: 1 }).lean(),
   ]);
 
-  const telegramState: CardState = !telegramConfig
-    ? isAdmin
-      ? "available"
-      : "not-configured"
-    : telegram?.status === "active"
+  const tg = externalIdsOf(telegram);
+  const ownBot = tg.kind === "own";
+  // Staff: their own bot. Admins: the company bot (Telegram Business).
+  const telegramState: CardState = ownBot
+    ? telegram?.status === "active"
       ? "connected"
-      : telegram?.status === "error"
-        ? "attention"
-        : externalIdsOf(telegram).telegramUserId
-          ? "in-progress"
-          : "available";
+      : "in-progress"
+    : !isAdmin
+      ? "available"
+      : !telegramConfig
+        ? "available"
+        : telegram?.status === "active"
+          ? "connected"
+          : telegram?.status === "error"
+            ? "attention"
+            : tg.telegramUserId
+              ? "in-progress"
+              : "available";
+  const telegramNote = ownBot
+    ? `@${tg.botUsername}`
+    : isAdmin
+      ? telegramConfig
+        ? "Company bot · Telegram Business"
+        : "Set up the company bot"
+      : "Your own bot · no Premium needed";
 
   // Company accounts: admins manage them; staff see the ones assigned to them.
   const meta = (channel: MetaChannel): { state: CardState; note: string } => {
@@ -57,11 +71,13 @@ export default async function ChannelCatalogPage() {
     {
       key: "telegram",
       name: "Telegram",
-      description: "Reply to your private Telegram chats through Telegram Business. Requires Telegram Premium.",
+      description: isAdmin
+        ? "The company bot, replying from your account through Telegram Business (Premium)."
+        : "Your own Telegram bot: customers message it and your assistant replies. No Premium needed.",
       category: "messaging",
       href: "/connections/telegram",
       state: telegramState,
-      note: !telegramConfig ? (isAdmin ? "Set up the company bot" : "Ask an admin to set up the bot") : "Personal account",
+      note: telegramNote,
     },
     {
       key: "messenger",

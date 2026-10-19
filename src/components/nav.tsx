@@ -18,7 +18,7 @@ const ADMIN_LINKS = [
   { href: "/admin/staff", label: "Staff" },
   { href: "/admin/departments", label: "Departments" },
   { href: "/admin/knowledge", label: "AI Knowledge Sources" },
-  { href: "/admin/telegram", label: "Telegram bot" },
+  { href: "/admin/telegram", label: "Telegram" },
   { href: "/admin/settings", label: "Global settings" },
   { href: "/admin/logs", label: "Activity log" },
 ];

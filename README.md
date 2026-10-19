@@ -164,6 +164,15 @@ Remind everyone to add their CEO/COO to the **exception list** using their Teleg
 6. In Telegram Business settings, remove the bot → the Telegram page shows step 2 again, and the bot says it was disconnected.
 7. Message the bot directly with plain text → it explains how staff connect. An old or used link → "invalid or has expired".
 
+### 6.7 Staff bots (no Premium needed)
+
+Staff don't use the company bot. Each staff member connects **their own bot** under **Connected apps → Telegram**: create it with @BotFather (step-by-step guide in the app), then paste the token.
+
+- **Direct mode (everyone):** customers open `t.me/<their bot>` and chat with it, and the staff member's assistant replies with their knowledge, profile and exception list. No Telegram Premium needed.
+- **Business mode (optional, Premium):** link their Telegram account through their own bot (`Get my link`), then add the bot under Telegram Business → Chatbots, so it also replies from their personal account.
+- Each bot has its own webhook (`/api/telegram/bot/<id>`) and secret; tokens are stored encrypted. Private chats only.
+- Admins see every staff bot under **Admin → Telegram** and can disconnect any of them.
+
 ## 7. AI Knowledge Sources
 
 **Admin → AI Knowledge Sources → Add Knowledge Source** offers:

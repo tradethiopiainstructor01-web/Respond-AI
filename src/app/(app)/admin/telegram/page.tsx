@@ -10,6 +10,7 @@ import { ChannelConnection, externalIdsOf } from "@/models/ChannelConnection";
 import { User } from "@/models/User";
 import { BotSetup } from "../../connections/telegram/bot-setup";
 import { BotConnectedBanner } from "../../connections/telegram/bot-banner";
+import { StaffBots } from "./staff-bots";
 
 const STATUS_BADGE = {
   active: <Badge color="green">Connected</Badge>,
@@ -26,7 +27,9 @@ export default async function TelegramAdminPage({ searchParams }: PageProps<"/ad
   if (!config) {
     return (
       <>
-        <PageHeader title="Telegram bot" />
+        <PageHeader title="Telegram" description="Staff connect their own bots. The company bot is optional and for admins." />
+        <StaffBots />
+        <h2 className="mb-3 font-semibold text-navy-900">Company bot</h2>
         <EmptyState>
           No company bot yet.{" "}
           <Link href="/connections/telegram" className="font-medium text-navy-700 underline">
@@ -48,15 +51,19 @@ export default async function TelegramAdminPage({ searchParams }: PageProps<"/ad
   }
 
   await connectDB();
-  const connections = await ChannelConnection.find({ channel: "telegram" }).sort({ updatedAt: -1 }).lean();
+  const connections = await ChannelConnection.find({ channel: "telegram", "externalIds.kind": { $ne: "own" } }).sort({ updatedAt: -1 }).lean();
   const users = await User.find({ _id: { $in: connections.map((c) => c.userId) } }, { name: 1 }).lean();
   const nameOf = new Map(users.map((u) => [String(u._id), u.name]));
   const webhookOk = webhook?.url.endsWith(WEBHOOK_PATH) && ALLOWED_UPDATES.every((u) => webhook?.allowed_updates?.includes(u) ?? true);
 
   return (
     <>
-      <PageHeader title="Telegram bot" description="One company bot that staff connect to their own accounts through Telegram Business." />
+      <PageHeader title="Telegram" description="Staff connect their own bots. The company bot is for admins (Telegram Business)." />
       <BotConnectedBanner searchParams={sp} />
+
+      <StaffBots />
+
+      <h2 className="mb-3 font-semibold text-navy-900">Company bot</h2>
 
       <section className="card mb-6 space-y-4">
         {apiError ? (
@@ -104,7 +111,7 @@ export default async function TelegramAdminPage({ searchParams }: PageProps<"/ad
         </ActionForm>
       </section>
 
-      <h2 className="mb-3 font-semibold text-navy-900">Staff connections</h2>
+      <h2 className="mb-3 font-semibold text-navy-900">Accounts linked to the company bot (Telegram Business)</h2>
       {connections.length === 0 ? (
         <EmptyState>No one has connected Telegram yet.</EmptyState>
       ) : (

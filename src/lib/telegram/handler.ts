@@ -5,7 +5,7 @@ import { audit } from "../audit";
 import { rateLimit } from "../rate-limit";
 import { handleIncoming } from "../ai/pipeline";
 import { normalizeIdentifier } from "../ai/exceptions";
-import { getBusinessConnection, requireTelegramConfig, sendMessage, TelegramError } from "./api";
+import { getBusinessConnectionWith, requireTelegramConfig, sendMessageWith, TelegramError } from "./api";
 import { hashLinkCode } from "./link";
 import type { TgBusinessConnection, TgMessage, TgUpdate } from "./types";
 import { ChannelConnection, externalIdsOf } from "@/models/ChannelConnection";
@@ -21,36 +21,87 @@ type LeanConnection = {
 
 const ids = externalIdsOf;
 
-export async function processUpdate(update: TgUpdate): Promise<void> {
+/**
+ * Which bot an update arrived on.
+ * - The company bot (admins): Telegram Business only; staff link by /start code.
+ * - A staff member's own bot: customers can message the bot directly, and the
+ *   owner can also use it in Telegram Business mode (needs Premium).
+ */
+export type BotCtx =
+  | { kind: "company"; token: string; username: string }
+  | { kind: "own"; token: string; username: string; connectionId: Types.ObjectId; userId: Types.ObjectId };
+
+/** Restricts connection lookups to the connections that belong to this bot. */
+function scope(bot: BotCtx): { channel: "telegram"; _id?: Types.ObjectId; "externalIds.kind"?: { $ne: string } } {
+  return bot.kind === "own"
+    ? { _id: bot.connectionId, channel: "telegram" }
+    : { channel: "telegram", "externalIds.kind": { $ne: "own" } };
+}
+
+export async function processCompanyUpdate(update: TgUpdate): Promise<void> {
+  const { token, username } = await requireTelegramConfig();
+  return processUpdate(update, { kind: "company", token, username });
+}
+
+export async function processUpdate(update: TgUpdate, bot: BotCtx): Promise<void> {
   await connectDB();
-  if (update.business_connection) return onBusinessConnection(update.business_connection);
-  if (update.business_message) return onBusinessMessage(update.business_message);
-  if (update.message) return onBotChatMessage(update.message);
+  if (update.business_connection) return onBusinessConnection(update.business_connection, bot);
+  if (update.business_message) return onBusinessMessage(update.business_message, bot);
+  if (update.message) return onBotChatMessage(update.message, bot);
   // edited / deleted business messages are ignored: we never re-reply.
 }
 
 // ---------------------------------------------------------------------------
-// Messages sent to the bot itself – used only for the /start <code> link step.
+// Messages sent to the bot itself: the /start <code> link step, and — for a
+// staff member's own bot — customers chatting with the bot directly.
 // ---------------------------------------------------------------------------
 
-async function onBotChatMessage(msg: TgMessage): Promise<void> {
+async function onBotChatMessage(msg: TgMessage, bot: BotCtx): Promise<void> {
   if (msg.chat.type !== "private" || !msg.from || msg.from.is_bot) return;
-  if (!(await rateLimit(`tg:botchat:${msg.from.id}`, 10, 10 * 60))) return;
 
-  const reply = (text: string) => sendMessage({ chatId: msg.chat.id, text }).catch(logSendError);
+  const reply = (text: string) => sendMessageWith(bot.token, { chatId: msg.chat.id, text }).catch(logSendError);
   const [command, code] = (msg.text ?? "").trim().split(/\s+/);
 
-  if (command !== "/start" || !code) {
+  if (command === "/start" && code) {
+    if (!(await rateLimit(`tg:link:${bot.username}:${msg.from.id}`, 10, 10 * 60))) return;
+    return linkOwner(msg, code, bot, reply);
+  }
+
+  if (bot.kind === "company") {
+    if (!(await rateLimit(`tg:botchat:${msg.from.id}`, 10, 10 * 60))) return;
     await reply(
-      "Hello! I'm the TradeEthiopia Staff Assistant bot.\n\nStaff: open the Staff Assistant app → Connected apps → Telegram and tap “Get my link” to connect your account.",
+      "Hello! I'm the TradeEthiopia Staff Assistant bot.\n\nStaff: open the Staff Assistant app → Connected apps → Telegram to connect your account.",
     );
     return;
   }
 
-  const conn = await ChannelConnection.findOne({
-    channel: "telegram",
-    "externalIds.linkCodeHash": hashLinkCode(code),
-  }).lean<LeanConnection>();
+  // A staff member's own bot.
+  const conn = await ChannelConnection.findOne(scope(bot)).lean<LeanConnection>();
+  if (!conn) return;
+  const staff = await User.findById(conn.userId, { name: 1 }).lean();
+
+  if (String(msg.from.id) === ids(conn).telegramUserId) {
+    await reply(
+      `This is your assistant bot. When customers message @${bot.username}, it replies for you.\n\nTo try it, message the bot from another Telegram account, or use “Test my assistant” in the app.`,
+    );
+    return;
+  }
+
+  if (command === "/start") {
+    const name = staff?.name ?? "our team";
+    await reply(`Hello! 👋 You're chatting with ${name}'s assistant at TradeEthiopia Group. How can I help you?\n\nሰላም! እንዴት ልረዳዎት እችላለሁ?`);
+    return;
+  }
+
+  await answerCustomer(msg, bot, conn, {
+    externalMessageId: `bot${ids(conn).botId}:${msg.chat.id}:${msg.message_id}`,
+    rateKey: `tg:direct:${ids(conn).botId}:${msg.chat.id}`,
+  });
+}
+
+async function linkOwner(msg: TgMessage, code: string, bot: BotCtx, reply: (text: string) => Promise<unknown>) {
+  if (!msg.from) return;
+  const conn = await ChannelConnection.findOne({ ...scope(bot), "externalIds.linkCodeHash": hashLinkCode(code) }).lean<LeanConnection>();
   const expiresAt = conn ? new Date(ids(conn).linkCodeExpiresAt ?? 0) : null;
   if (!conn || !expiresAt || expiresAt < new Date()) {
     await reply("This link is invalid or has expired. Please get a new one from the Staff Assistant app.");
@@ -68,131 +119,129 @@ async function onBotChatMessage(msg: TgMessage): Promise<void> {
     return;
   }
 
+  const own = bot.kind === "own";
   await ChannelConnection.updateOne(
     { _id: conn._id },
     {
       $set: {
         "externalIds.telegramUserId": telegramUserId,
         "externalIds.telegramUsername": msg.from.username ?? "",
-        status: "pending",
-        statusNote: "Telegram account linked. Now add the bot under Telegram Business → Chatbots.",
+        ...(own ? {} : { status: "pending", statusNote: "Telegram account linked. Now add the bot under Telegram Business → Chatbots." }),
       },
       $unset: { "externalIds.linkCodeHash": "", "externalIds.linkCodeExpiresAt": "", "externalIds.businessConnectionId": "" },
     },
   );
   const staff = await User.findById(conn.userId).lean();
-  await audit(staff ? { id: String(staff._id), name: staff.name } : null, "telegram.link", { type: "user", id: String(conn.userId) }, `Telegram user ${telegramUserId}`);
+  await audit(staff ? { id: String(staff._id), name: staff.name } : null, "telegram.link", { type: "user", id: String(conn.userId) }, `Telegram user ${telegramUserId} on @${bot.username}`);
 
-  const { username } = await requireTelegramConfig();
   await reply(
-    `Linked to ${staff?.name ?? "your staff account"} ✅\n\nLast step: open Telegram Settings → Telegram Business → Chatbots, enter @${username}, choose which chats it may answer, and allow it to reply to messages.`,
+    `Linked to ${staff?.name ?? "your staff account"} ✅\n\nTo also let @${bot.username} reply from your personal account (Telegram Premium): Settings → Telegram Business → Chatbots → enter @${bot.username} → allow it to reply to messages.`,
   );
-  // If they added the bot before linking, findActiveConnection() picks that
-  // connection up from Telegram when the first business message arrives.
 }
 
 // ---------------------------------------------------------------------------
-// The staff member added, changed or removed the bot in Telegram Business.
+// Telegram Business: the owner added, changed or removed the bot as a chatbot.
 // ---------------------------------------------------------------------------
 
-async function onBusinessConnection(bc: TgBusinessConnection): Promise<void> {
-  const conn = await ChannelConnection.findOne({
-    channel: "telegram",
-    "externalIds.telegramUserId": String(bc.user.id),
-  }).lean<LeanConnection>();
+async function onBusinessConnection(bc: TgBusinessConnection, bot: BotCtx): Promise<void> {
+  const conn = await ChannelConnection.findOne({ ...scope(bot), "externalIds.telegramUserId": String(bc.user.id) }).lean<LeanConnection>();
+  const notify = (text: string) => sendMessageWith(bot.token, { chatId: bc.user_chat_id, text }).catch(logSendError);
 
   if (!conn) {
     if (bc.is_enabled) {
-      await sendMessage({
-        chatId: bc.user_chat_id,
-        text: "Your Telegram account isn't linked to a staff account yet. Open the Staff Assistant app → Connected apps → Telegram, tap “Get my link” and press Start. Your connection will then switch on automatically.",
-      }).catch(logSendError);
+      await notify(
+        bot.kind === "own"
+          ? `@${bot.username} belongs to a TradeEthiopia staff member and can only be used by them. If this is your bot, link your Telegram account first in the Staff Assistant app → Connected apps → Telegram.`
+          : "Your Telegram account isn't linked to a staff account yet. Open the Staff Assistant app → Connected apps → Telegram and follow the steps. Your connection will then switch on automatically.",
+      );
     }
     return;
   }
 
-  const status = await applyBusinessConnection(conn, bc);
-  const text =
+  const status = await applyBusinessConnection(conn, bc, bot);
+  await notify(
     status === "active"
-      ? "Your assistant is connected ✅ It will now reply to your Telegram chats (except contacts on your exception list)."
+      ? "Telegram Business is connected ✅ The assistant will now also reply to your private chats (except contacts on your exception list)."
       : status === "error"
         ? "The bot is connected but can't reply yet. In Telegram Business → Chatbots, allow it to reply to messages."
-        : "Your assistant has been disconnected from Telegram. It will no longer reply to your chats.";
-  await sendMessage({ chatId: bc.user_chat_id, text }).catch(logSendError);
+        : "The assistant was removed from your Telegram Business chats.",
+  );
 }
 
-async function applyBusinessConnection(conn: LeanConnection, bc: TgBusinessConnection): Promise<"active" | "error" | "disconnected"> {
+async function applyBusinessConnection(conn: LeanConnection, bc: TgBusinessConnection, bot: BotCtx): Promise<"active" | "error" | "disconnected"> {
   const canReply = bc.rights?.can_reply ?? bc.can_reply ?? false;
   const status = !bc.is_enabled ? "disconnected" : canReply ? "active" : "error";
-  const statusNote =
-    status === "active"
-      ? ""
-      : status === "error"
-        ? "The bot isn't allowed to reply. In Telegram Business → Chatbots, allow it to reply to messages."
-        : "The bot was removed in Telegram Business settings.";
 
-  await ChannelConnection.updateOne(
-    { _id: conn._id },
-    status === "disconnected"
-      ? { $set: { status, statusNote }, $unset: { "externalIds.businessConnectionId": "" } }
-      : { $set: { status, statusNote, "externalIds.businessConnectionId": bc.id } },
-  );
-  await audit(null, `telegram.${status}`, { type: "user", id: String(conn.userId) }, `business connection ${bc.id}`);
+  if (bot.kind === "own") {
+    // An own bot stays live for direct chats; Business mode is tracked separately.
+    await ChannelConnection.updateOne(
+      { _id: conn._id },
+      status === "disconnected"
+        ? { $set: { "externalIds.businessStatus": status }, $unset: { "externalIds.businessConnectionId": "" } }
+        : { $set: { "externalIds.businessStatus": status, "externalIds.businessConnectionId": bc.id } },
+    );
+  } else {
+    const statusNote =
+      status === "active"
+        ? ""
+        : status === "error"
+          ? "The bot isn't allowed to reply. In Telegram Business → Chatbots, allow it to reply to messages."
+          : "The bot was removed in Telegram Business settings.";
+    await ChannelConnection.updateOne(
+      { _id: conn._id },
+      status === "disconnected"
+        ? { $set: { status, statusNote }, $unset: { "externalIds.businessConnectionId": "" } }
+        : { $set: { status, statusNote, "externalIds.businessConnectionId": bc.id } },
+    );
+  }
+  await audit(null, `telegram.business-${status}`, { type: "user", id: String(conn.userId) }, `@${bot.username}, business connection ${bc.id}`);
   return status;
 }
 
-/** Finds the active connection for a business message, recovering it from Telegram if we missed the business_connection update. */
-async function findActiveConnection(businessConnectionId: string): Promise<LeanConnection | null> {
-  const conn = await ChannelConnection.findOne({
-    channel: "telegram",
-    "externalIds.businessConnectionId": businessConnectionId,
-  }).lean<LeanConnection>();
-  if (conn) return conn.status === "active" ? conn : null;
+const businessActive = (conn: LeanConnection, bot: BotCtx) =>
+  bot.kind === "own" ? ids(conn).businessStatus === "active" : conn.status === "active";
 
-  // Unknown connection: the staff member may have added the bot before linking.
+/** Finds the connection for a business message, recovering it from Telegram if we missed the business_connection update. */
+async function findBusinessConnection(businessConnectionId: string, bot: BotCtx): Promise<LeanConnection | null> {
+  const conn = await ChannelConnection.findOne({ ...scope(bot), "externalIds.businessConnectionId": businessConnectionId }).lean<LeanConnection>();
+  if (conn) return businessActive(conn, bot) ? conn : null;
+
   let bc: TgBusinessConnection;
   try {
-    bc = await getBusinessConnection(businessConnectionId);
+    bc = await getBusinessConnectionWith(bot.token, businessConnectionId);
   } catch (err) {
     console.error("getBusinessConnection failed", err instanceof Error ? err.message : err);
     return null;
   }
-  const owner = await ChannelConnection.findOne({
-    channel: "telegram",
-    "externalIds.telegramUserId": String(bc.user.id),
-  }).lean<LeanConnection>();
+  const owner = await ChannelConnection.findOne({ ...scope(bot), "externalIds.telegramUserId": String(bc.user.id) }).lean<LeanConnection>();
   if (!owner) return null;
-  const status = await applyBusinessConnection(owner, bc);
-  return status === "active" ? { ...owner, status } : null;
+  return (await applyBusinessConnection(owner, bc, bot)) === "active" ? owner : null;
 }
 
 // ---------------------------------------------------------------------------
-// A message in one of the staff member's own Telegram chats.
+// A message in one of the owner's own private chats (Telegram Business).
 // ---------------------------------------------------------------------------
 
-async function onBusinessMessage(m: TgMessage): Promise<void> {
+async function onBusinessMessage(m: TgMessage, bot: BotCtx): Promise<void> {
   const bcId = m.business_connection_id;
   // Personal assistant only: private 1-to-1 chats with people. Never groups,
   // channels, or messages from bots (including ones sent by a bot for you).
   if (!bcId || m.chat.type !== "private" || m.sender_business_bot || m.from?.is_bot) return;
 
-  const conn = await findActiveConnection(bcId);
+  const conn = await findBusinessConnection(bcId, bot);
   if (!conn) return;
 
-  // In a private chat the chat id is the other person's user id.
-  const contactId = String(m.chat.id);
   const externalMessageId = `${bcId}:${m.chat.id}:${m.message_id}`;
-  const text = m.text ?? m.caption ?? describeAttachment(m);
 
-  // Written by the staff member themselves: keep it for conversation history.
+  // Written by the owner themselves: keep it for conversation history.
   if (m.from && String(m.from.id) === ids(conn).telegramUserId) {
     await Message.create({
       userId: conn.userId,
       channel: "telegram",
       externalMessageId,
-      from: normalizeIdentifier(contactId),
+      from: normalizeIdentifier(String(m.chat.id)),
       fromName: chatName(m),
-      text,
+      text: m.text ?? m.caption ?? describeAttachment(m),
       direction: "out",
     }).catch((err) => {
       if ((err as { code?: number }).code !== 11000) throw err;
@@ -200,28 +249,40 @@ async function onBusinessMessage(m: TgMessage): Promise<void> {
     return;
   }
 
-  // Protects the OpenAI budget if one contact floods the chat.
-  if (!(await rateLimit(`tg:chat:${bcId}:${contactId}`, 20, 10 * 60))) {
-    console.warn(`Telegram rate limit hit for connection ${bcId}, chat ${contactId}`);
+  await answerCustomer(m, bot, conn, { externalMessageId, rateKey: `tg:chat:${bcId}:${m.chat.id}`, businessConnectionId: bcId });
+}
+
+/** Runs the normal reply pipeline for a customer's message and sends the answer back on the same bot. */
+async function answerCustomer(
+  m: TgMessage,
+  bot: BotCtx,
+  conn: LeanConnection,
+  opts: { externalMessageId: string; rateKey: string; businessConnectionId?: string },
+) {
+  // Protects the AI budget if one contact floods the chat.
+  if (!(await rateLimit(opts.rateKey, 20, 10 * 60))) {
+    console.warn(`Telegram rate limit hit: ${opts.rateKey}`);
     return;
   }
 
+  // In a private chat the chat id is the other person's user id.
+  const contactId = String(m.chat.id);
   const outcome = await handleIncoming(
     {
       userId: String(conn.userId),
       channel: "telegram",
-      externalMessageId,
+      externalMessageId: opts.externalMessageId,
       senderIds: [contactId, m.from?.username ?? ""].filter(Boolean),
       senderName: chatName(m),
-      text,
+      text: m.text ?? m.caption ?? describeAttachment(m),
     },
     async (reply) => {
-      await sendMessage({ chatId: m.chat.id, text: reply, businessConnectionId: bcId });
+      await sendMessageWith(bot.token, { chatId: m.chat.id, text: reply, businessConnectionId: opts.businessConnectionId });
     },
   );
 
   if (outcome.status === "send-failed") {
-    await audit(null, "telegram.send-failed", { type: "user", id: String(conn.userId) }, `chat ${contactId}`);
+    await audit(null, "telegram.send-failed", { type: "user", id: String(conn.userId) }, `@${bot.username}, chat ${contactId}`);
   }
 }
 

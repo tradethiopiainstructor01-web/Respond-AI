@@ -12,6 +12,7 @@ import { ChannelConnection, externalIdsOf } from "@/models/ChannelConnection";
 import { TelegramLinkButton } from "./telegram-link";
 import { BotSetup } from "./bot-setup";
 import { BotConnectedBanner } from "./bot-banner";
+import { OwnBotView } from "./own-bot-view";
 
 type Stage = "not-linked" | "linked" | "active" | "error";
 
@@ -21,28 +22,27 @@ export default async function TelegramConnectionPage({ searchParams }: PageProps
   const sp = await searchParams;
   const mode = typeof sp.mode === "string" ? sp.mode : undefined;
 
+  const isAdmin = user.role === "admin";
+
   return (
     <SetupLayout
       icon="telegram"
       name="Telegram"
-      description="Your personal assistant on Telegram: when someone messages you privately, it replies for you from your own account. It never posts in groups or channels."
+      description={
+        isAdmin
+          ? "The company bot, and your own Telegram assistant. It never posts in groups or channels."
+          : "Your own Telegram bot: customers message it and your assistant replies. It never posts in groups or channels."
+      }
       resources={TELEGRAM_RESOURCES}
       backLabel="App Catalog"
     >
-      <BotConnectedBanner searchParams={sp} />
-      {!config ? (
-        user.role === "admin" ? (
-          <BotSetup mode={mode} />
-        ) : (
-          <>
-            <h2 className="text-2xl font-bold text-navy-900">Not set up yet</h2>
-            <p className="mt-2 text-sm text-slate-600">
-              An administrator needs to connect the company Telegram bot first. You&apos;ll be able to connect your account here afterwards.
-            </p>
-          </>
-        )
+      <BotConnectedBanner searchParams={sp} variant={isAdmin ? "company" : "own"} />
+      {!isAdmin ? (
+        <OwnBotView userId={user.id} mode={mode} />
+      ) : !config ? (
+        <BotSetup mode={mode} />
       ) : (
-        <PersonalConnection userId={user.id} botUsername={config.username} isAdmin={user.role === "admin"} />
+        <PersonalConnection userId={user.id} botUsername={config.username} isAdmin />
       )}
     </SetupLayout>
   );
