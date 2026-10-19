@@ -6,6 +6,8 @@ import { objectId } from "@/lib/validation";
 import { resetPasswordAction, setStaffActiveAction, updateStaffAction } from "@/actions/staff";
 import { reviewSignupAction } from "@/actions/approvals";
 import { getDepartments } from "@/lib/departments";
+import { AIKeyBadge } from "@/components/ai-key-badge";
+import { UserAIKey } from "@/models/UserAIKey";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { Badge, PageHeader, formatDateTime } from "@/components/ui";
 import { User } from "@/models/User";
@@ -17,7 +19,11 @@ export default async function EditStaffPage({ params }: PageProps<"/admin/staff/
   if (!objectId.safeParse(id).success) notFound();
 
   await connectDB();
-  const [user, departments] = await Promise.all([User.findById(id).lean(), getDepartments()]);
+  const [user, departments, aiKey] = await Promise.all([
+    User.findById(id).lean(),
+    getDepartments(),
+    UserAIKey.findOne({ userId: id }, { provider: 1, status: 1, statusNote: 1 }).lean(),
+  ]);
   if (!user) notFound();
   const isSelf = admin.id === id;
   const status = user.approvalStatus ?? "approved";
@@ -35,7 +41,11 @@ export default async function EditStaffPage({ params }: PageProps<"/admin/staff/
         ) : (
           <Badge color="red">Deactivated</Badge>
         )}
+        <AIKeyBadge aiKey={aiKey} />
       </PageHeader>
+      {aiKey?.status === "error" && aiKey.statusNote ? (
+        <p className="-mt-3 mb-6 text-xs text-red-700">AI key problem: {aiKey.statusNote}</p>
+      ) : null}
 
       {status !== "approved" && !isSelf ? (
         <section className="card mb-6 border-gold-400">

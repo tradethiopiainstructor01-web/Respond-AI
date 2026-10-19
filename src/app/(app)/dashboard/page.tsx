@@ -10,6 +10,7 @@ import { PendingApprovals } from "@/components/pending-approvals";
 import { EmptyState, PageHeader, Stat, formatDateTime } from "@/components/ui";
 import { Message } from "@/models/Message";
 import { Exception } from "@/models/Exception";
+import { UserAIKey } from "@/models/UserAIKey";
 
 function daysAgo(days: number): Date {
   return new Date(Date.now() - days * 24 * 60 * 60 * 1000);
@@ -22,17 +23,32 @@ export default async function DashboardPage() {
 
   const userId = new Types.ObjectId(user.id);
   const since = daysAgo(7);
-  const [received, aiReplies, openFollowUps, exceptionCount, followUps] = await Promise.all([
+  const [received, aiReplies, openFollowUps, exceptionCount, followUps, aiKey] = await Promise.all([
     Message.countDocuments({ userId, direction: "in", createdAt: { $gte: since } }),
     Message.countDocuments({ userId, handledBy: "ai", createdAt: { $gte: since } }),
     Message.countDocuments({ userId, handledBy: "needs-human", followUpDone: false }),
     Exception.countDocuments({ userId }),
     Message.find({ userId, handledBy: "needs-human", followUpDone: false }).sort({ createdAt: -1 }).limit(5).lean(),
+    UserAIKey.findOne({ userId }, { status: 1, statusNote: 1 }).lean(),
   ]);
 
   return (
     <>
       <PageHeader title={`Welcome, ${user.name.split(" ")[0]}`} description="Your personal AI assistant at a glance." />
+
+      {!aiKey || aiKey.status === "error" ? (
+        <section className="mb-6 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">
+          <p className="font-semibold">{!aiKey ? "Add your AI key to switch your assistant on" : "Your AI key has a problem"}</p>
+          <p className="mt-1">
+            {!aiKey
+              ? "Your assistant needs your own Google Gemini or OpenAI key. Until then it sends no replies."
+              : aiKey.statusNote || "The provider rejected your key. Messages aren't being answered."}
+          </p>
+          <Link href="/profile#ai-key" className="btn btn-primary mt-3">
+            {!aiKey ? "Add my AI key" : "Fix my AI key"}
+          </Link>
+        </section>
+      ) : null}
 
       {user.role === "admin" ? <PendingApprovals /> : null}
 

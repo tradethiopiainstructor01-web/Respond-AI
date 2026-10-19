@@ -3,10 +3,11 @@ import OpenAI from "openai";
 import { zodTextFormat } from "openai/helpers/zod";
 import { ApiError, FinishReason, GoogleGenAI } from "@google/genai";
 import { z } from "zod";
-import { geminiEnv, openaiEnv } from "../env";
+import { geminiModels, openaiModels, type AIProvider } from "../env";
 
-// One function per AI provider. Each takes the same instructions and message
-// and returns the structured { reply, confident } answer, or why it failed.
+// One function per AI provider. Each takes the same instructions and message,
+// plus the staff member's own API key, and returns the structured
+// { reply, confident } answer, or why it failed.
 
 export const ReplySchema = z.object({
   reply: z.string(),
@@ -14,19 +15,27 @@ export const ReplySchema = z.object({
 });
 export type ReplyOutput = z.infer<typeof ReplySchema>;
 
-export type ProviderResult = { ok: true; output: ReplyOutput } | { ok: false; reason: string };
+export type ProviderResult =
+  | { ok: true; output: ReplyOutput }
+  /** keyProblem: the key itself is the cause (invalid, no credit, quota used up). */
+  | { ok: false; reason: string; keyProblem?: boolean };
 
-type Request = { instructions: string; input: string };
+type Request = { instructions: string; input: string; apiKey: string };
+
+const QUOTA_WORDS = /quota|credit|billing|insufficient/i;
+
+// Clients are cheap but not free to build; keep one per key.
+const openaiClients = new Map<string, OpenAI>();
+const geminiClients = new Map<string, GoogleGenAI>();
+const openaiFor = (key: string) => openaiClients.get(key) ?? openaiClients.set(key, new OpenAI({ apiKey: key })).get(key)!;
+const geminiFor = (key: string) => geminiClients.get(key) ?? geminiClients.set(key, new GoogleGenAI({ apiKey: key })).get(key)!;
 
 // --- OpenAI ------------------------------------------------------------------
 
-let openaiClient: OpenAI | undefined;
-
-export async function askOpenAI({ instructions, input }: Request): Promise<ProviderResult> {
-  const { OPENAI_API_KEY, OPENAI_MODEL, OPENAI_REASONING_EFFORT } = openaiEnv();
-  openaiClient ??= new OpenAI({ apiKey: OPENAI_API_KEY });
+export async function askOpenAI({ instructions, input, apiKey }: Request): Promise<ProviderResult> {
+  const { OPENAI_MODEL, OPENAI_REASONING_EFFORT } = openaiModels();
   try {
-    const response = await openaiClient.responses.parse({
+    const response = await openaiFor(apiKey).responses.parse({
       model: OPENAI_MODEL,
       instructions,
       input,
@@ -49,7 +58,8 @@ export async function askOpenAI({ instructions, input }: Request): Promise<Provi
   } catch (err) {
     if (err instanceof OpenAI.APIError) {
       console.error(`OpenAI API error ${err.status}:`, err.message);
-      return { ok: false, reason: `OpenAI API error (${err.status ?? "network"}): ${err.message}` };
+      const keyProblem = err.status === 401 || err.status === 403 || (err.status === 429 && QUOTA_WORDS.test(err.message));
+      return { ok: false, keyProblem, reason: `OpenAI API error (${err.status ?? "network"}): ${err.message}` };
     }
     throw err;
   }
@@ -61,14 +71,13 @@ export async function askOpenAI({ instructions, input }: Request): Promise<Provi
 function readableGeminiError(raw: string): string {
   try {
     const msg = (JSON.parse(raw) as { error?: { message?: string } }).error?.message;
-    if (msg) return msg;
+    if (msg) return msg.split("\n")[0];
   } catch {
     // not JSON
   }
   return raw.slice(0, 300);
 }
 
-let geminiClient: GoogleGenAI | undefined;
 const replyJsonSchema = z.toJSONSchema(ReplySchema);
 
 // "Busy" / temporary errors worth retrying: rate limit, overload, server error.
@@ -80,14 +89,14 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
  * then tries the backup models (GEMINI_FALLBACK_MODELS) in order.
  */
 export async function askGemini(request: Request): Promise<ProviderResult> {
-  const { GEMINI_API_KEY, GEMINI_MODEL, GEMINI_FALLBACK_MODELS } = geminiEnv();
-  geminiClient ??= new GoogleGenAI({ apiKey: GEMINI_API_KEY });
+  const { GEMINI_MODEL, GEMINI_FALLBACK_MODELS } = geminiModels();
+  const client = geminiFor(request.apiKey);
 
   const attempts = [GEMINI_MODEL, GEMINI_MODEL, ...GEMINI_FALLBACK_MODELS.filter((m) => m !== GEMINI_MODEL)];
   let last: ProviderResult = { ok: false, reason: "Gemini didn't answer." };
   for (let i = 0; i < attempts.length; i++) {
     if (i === 1) await sleep(1500); // short pause before retrying the main model
-    const result = await askGeminiModel(geminiClient, attempts[i], request);
+    const result = await askGeminiModel(client, attempts[i], request);
     if (result.ok || !result.retryable) return result;
     console.warn(`Gemini ${attempts[i]} busy (attempt ${i + 1}/${attempts.length}): ${result.reason}`);
     last = result;
@@ -131,10 +140,38 @@ async function askGeminiModel(
     return parsed.success ? { ok: true, output: parsed.data } : { ok: false, reason: "The answer had the wrong format." };
   } catch (err) {
     if (err instanceof ApiError) {
+      const message = readableGeminiError(err.message);
+      const quota = err.status === 429 && QUOTA_WORDS.test(message);
+      const keyProblem = quota || err.status === 401 || err.status === 403 || (err.status === 400 && /api key/i.test(message));
+      // A used-up quota is per model, so the backup models are still worth trying.
       const retryable = RETRYABLE.has(err.status);
-      if (!retryable) console.error(`Gemini API error ${err.status} (${model}):`, err.message);
-      return { ok: false, retryable, reason: `Gemini API error (${err.status}, ${model}): ${readableGeminiError(err.message)}` };
+      if (!retryable) console.error(`Gemini API error ${err.status} (${model}):`, message);
+      return { ok: false, retryable, keyProblem, reason: `Gemini API error (${err.status}, ${model}): ${message}` };
     }
     throw err;
+  }
+}
+
+// --- Checking a key before saving it ------------------------------------------
+
+/** Makes a free call (list models) to check the key works. Returns an error message, or null if OK. */
+export async function verifyApiKey(provider: AIProvider, apiKey: string): Promise<string | null> {
+  try {
+    if (provider === "openai") {
+      await new OpenAI({ apiKey, maxRetries: 0, timeout: 15_000 }).models.list();
+    } else {
+      const pager = await new GoogleGenAI({ apiKey }).models.list({ config: { pageSize: 1 } });
+      void pager;
+    }
+    return null;
+  } catch (err) {
+    if (err instanceof OpenAI.APIError) {
+      return err.status === 401 ? "OpenAI rejected this key. Copy it again from platform.openai.com → API keys." : `OpenAI said: ${err.message}`;
+    }
+    if (err instanceof ApiError) {
+      const message = readableGeminiError(err.message);
+      return /api key/i.test(message) ? "Google rejected this key. Copy it again from aistudio.google.com → API keys." : `Google said: ${message}`;
+    }
+    return "Couldn't reach the AI provider. Check the internet connection and try again.";
   }
 }

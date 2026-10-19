@@ -1,5 +1,6 @@
 import "server-only";
-import { aiProvider, hasAIKey, providerLabel } from "../env";
+import { providerLabel } from "../env";
+import { getUserAIKey, setUserAIKeyStatus } from "./user-key";
 import { buildInstructions, buildUserMessage, type HistoryEntry, type KnowledgeEntry, type StaffContext } from "./prompt";
 import { askGemini, askOpenAI } from "./providers";
 import type { Channel } from "../constants";
@@ -32,7 +33,11 @@ export type GeneratedReply = {
   provider?: string;
 };
 
+export const NO_KEY_REASON = "You haven't added your AI key yet. Add it in My profile → My AI key to switch your assistant on.";
+
 export async function generateReply(args: {
+  /** Whose assistant is replying: their own AI key is used. */
+  userId: string;
   knowledge: KnowledgeEntry[];
   staff: StaffContext;
   channel: Channel;
@@ -41,17 +46,17 @@ export async function generateReply(args: {
   history: HistoryEntry[];
   text: string;
 }): Promise<GeneratedReply> {
-  const provider = aiProvider();
-  const label = providerLabel(provider);
+  // Each person replies with their own AI key; without one, nothing is sent.
+  const key = await getUserAIKey(args.userId);
+  if (!key) return { reply: null, handledBy: "needs-human", reason: NO_KEY_REASON };
+
+  const label = providerLabel(key.provider);
   // AI unavailable → send nothing, just flag it for the staff member.
   const noReply = (reason: string): GeneratedReply => ({ reply: null, handledBy: "needs-human", reason, provider: label });
 
-  if (!hasAIKey(provider)) {
-    return noReply(`The ${label} API key (${provider === "gemini" ? "GEMINI_API_KEY" : "OPENAI_API_KEY"}) isn't set up yet.`);
-  }
-
   try {
     const request = {
+      apiKey: key.apiKey,
       instructions: buildInstructions(args.knowledge, args.staff),
       input: buildUserMessage({
         channel: args.channel,
@@ -62,8 +67,12 @@ export async function generateReply(args: {
         text: args.text,
       }),
     };
-    const result = provider === "gemini" ? await askGemini(request) : await askOpenAI(request);
-    if (!result.ok) return noReply(result.reason);
+    const result = key.provider === "gemini" ? await askGemini(request) : await askOpenAI(request);
+    if (!result.ok) {
+      if (result.keyProblem) await setUserAIKeyStatus(args.userId, "error", result.reason);
+      return noReply(result.keyProblem ? `Your AI key has a problem. ${result.reason}` : result.reason);
+    }
+    if (key.status === "error") await setUserAIKeyStatus(args.userId, "ok");
 
     const reply = result.output.reply.trim();
     if (result.output.confident) {

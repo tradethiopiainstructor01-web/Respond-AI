@@ -5,6 +5,7 @@ import { LANGUAGES, LANGUAGE_LABELS } from "@/lib/constants";
 import { changeOwnPasswordAction, updateProfileAction } from "@/actions/profile";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { PageHeader } from "@/components/ui";
+import { AIKeySection } from "@/components/ai-key-section";
 import { Profile } from "@/models/Profile";
 
 export default async function ProfilePage() {
@@ -18,6 +19,8 @@ export default async function ProfilePage() {
         title="My profile"
         description="Your assistant uses this to reply the way you would. Only you (and the assistant) can see it."
       />
+
+      <AIKeySection userId={user.id} />
 
       <section className="card mb-6">
         <dl className="grid gap-3 text-sm sm:grid-cols-3">

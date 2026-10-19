@@ -102,6 +102,7 @@ export async function previewIncoming(msg: Omit<IncomingMessage, "externalMessag
   // We still generate a preview when the assistant is paused, so staff can
   // try it out before switching it on. The page shows that it wouldn't send.
   const result = await generateReply({
+    userId: msg.userId,
     knowledge: ctx.knowledge,
     staff: ctx.staff,
     channel: msg.channel,
@@ -168,6 +169,7 @@ export async function handleIncoming(
   //      check" reply; AI unavailable → no reply at all, only a flag.
   const history = await loadHistory(msg.userId, from, doc._id);
   const result = await generateReply({
+    userId: msg.userId,
     knowledge: ctx.knowledge,
     staff: ctx.staff,
     channel: msg.channel,

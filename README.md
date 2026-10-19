@@ -50,10 +50,8 @@ Copy `.env.example` to `.env.local` and fill it in:
 | `MONGODB_URI` | Atlas connection string | Step 1 above |
 | `AUTH_SECRET` | Signs login sessions | `npx auth secret` or `openssl rand -base64 32` |
 | `AUTH_TRUST_HOST` | Lets Auth.js work behind Vercel's proxy | `true` |
-| `AI_PROVIDER` | Which AI writes replies: `gemini` or `openai` | Switch anytime by changing this one setting |
-| `GEMINI_API_KEY` | Google Gemini API key | <https://aistudio.google.com> → Get API key. Enable billing so customer messages aren't used for training. |
+| (AI keys) | **Each person adds their own** Google Gemini or OpenAI key in the app: My profile → My AI key. Stored encrypted. Without a working key their assistant sends no replies. | — |
 | `GEMINI_MODEL` | Gemini model | Default `gemini-3.8-flash` (older models such as `gemini-2.5-flash` are closed to new users) |
-| `OPENAI_API_KEY` | OpenAI API key | <https://platform.openai.com> → API keys (billing must be set up) |
 | `OPENAI_MODEL` | Model used for replies | Default `gpt-5.5`. Any model your account can use. |
 | `OPENAI_REASONING_EFFORT` | Optional, reasoning models only: `none`, `minimal`, `low`, `medium`, `high` | Default `low` (fast, cheap, fine for short replies). Leave empty if your model rejects it. |
 | `ENCRYPTION_KEY` | 32-byte key that encrypts channel tokens (AES-256-GCM) | `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`. **Back it up and never change it** once channels are connected. |
@@ -239,7 +237,7 @@ src/
 
 **Phase 1**
 - [ ] MongoDB Atlas cluster + connection string
-- [ ] Google Gemini API key (with billing) or OpenAI API key with credit
+- [ ] Each staff member: their own Google Gemini or OpenAI API key (with billing turned on)
 - [ ] Vercel account (+ GitHub account for deployments)
 - [ ] First admin's name, email and password
 - [ ] Initial knowledge base content: company overview, services, office locations and hours, upcoming events, FAQs

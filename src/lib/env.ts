@@ -14,28 +14,19 @@ function read<S extends z.ZodType>(group: string, schema: S): z.infer<S> {
 }
 
 // --- AI provider -------------------------------------------------------------
+// Each person adds their own AI key (My profile → My AI key). The settings
+// below only choose which models are used with those keys.
 
 export type AIProvider = "openai" | "gemini";
 
-/**
- * Which AI writes the replies: AI_PROVIDER="gemini" or "openai".
- * If it isn't set, Gemini is used when only a Gemini key exists.
- */
-export function aiProvider(): AIProvider {
-  const v = process.env.AI_PROVIDER?.trim().toLowerCase();
-  if (v === "gemini" || v === "openai") return v;
-  return hasAIKey("gemini") && !hasAIKey("openai") ? "gemini" : "openai";
-}
-
 export const providerLabel = (p: AIProvider) => (p === "gemini" ? "Google Gemini" : "OpenAI");
 
-export function hasAIKey(p: AIProvider = aiProvider()): boolean {
-  return Boolean((p === "gemini" ? process.env.GEMINI_API_KEY : process.env.OPENAI_API_KEY)?.trim());
-}
-
 const OpenAISchema = z.object({
-  OPENAI_API_KEY: z.string().min(1, "OPENAI_API_KEY is required (platform.openai.com → API keys)"),
-  OPENAI_MODEL: z.string().trim().min(1).default("gpt-5.5"),
+  OPENAI_MODEL: z
+    .string()
+    .trim()
+    .optional()
+    .transform((v) => v || "gpt-5.5"),
   // Optional: only for reasoning models. Leave empty if your model doesn't support it.
   OPENAI_REASONING_EFFORT: z
     .enum(["none", "minimal", "low", "medium", "high", ""])
@@ -44,7 +35,6 @@ const OpenAISchema = z.object({
 });
 
 const GeminiSchema = z.object({
-  GEMINI_API_KEY: z.string().min(1, "GEMINI_API_KEY is required (aistudio.google.com → Get API key)"),
   GEMINI_MODEL: z
     .string()
     .trim()
@@ -62,8 +52,8 @@ const GeminiSchema = z.object({
     ),
 });
 
-export const openaiEnv = () => read("OpenAI", OpenAISchema);
-export const geminiEnv = () => read("Google Gemini", GeminiSchema);
+export const openaiModels = () => read("OpenAI", OpenAISchema);
+export const geminiModels = () => read("Google Gemini", GeminiSchema);
 
 // --- Encryption --------------------------------------------------------------
 
