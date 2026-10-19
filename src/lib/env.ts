@@ -45,7 +45,7 @@ const GeminiSchema = z.object({
     .string()
     .optional()
     .transform((v) =>
-      (v?.trim() ? v : "gemini-3.7-flash,gemini-3.6-flash")
+      (v?.trim() ? v : "gemini-3.6-flash,gemini-flash-lite-latest,gemini-3.5-flash-lite,gemini-3.7-flash,gemini-3.5-flash,gemini-3.1-flash-lite")
         .split(",")
         .map((s) => s.trim())
         .filter(Boolean),

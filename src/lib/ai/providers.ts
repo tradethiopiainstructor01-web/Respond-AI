@@ -92,16 +92,27 @@ export async function askGemini(request: Request): Promise<ProviderResult> {
   const { GEMINI_MODEL, GEMINI_FALLBACK_MODELS } = geminiModels();
   const client = geminiFor(request.apiKey);
 
-  const attempts = [GEMINI_MODEL, GEMINI_MODEL, ...GEMINI_FALLBACK_MODELS.filter((m) => m !== GEMINI_MODEL)];
+  const backups = GEMINI_FALLBACK_MODELS.filter((m) => m !== GEMINI_MODEL);
   let last: ProviderResult = { ok: false, reason: "Gemini didn't answer." };
-  for (let i = 0; i < attempts.length; i++) {
-    if (i === 1) await sleep(1500); // short pause before retrying the main model
-    const result = await askGeminiModel(client, attempts[i], request);
+
+  // Main model first. Retry it once after a short pause if it was only busy
+  // (a used-up quota won't recover in seconds, so go straight to the backups).
+  const first = await askGeminiModel(client, GEMINI_MODEL, request);
+  if (first.ok || !first.retryable) return first;
+  last = first;
+  const attempts = first.keyProblem ? backups : [GEMINI_MODEL, ...backups];
+  if (!first.keyProblem) await sleep(1500);
+
+  let quotaHits = first.keyProblem ? 1 : 0;
+  for (const model of attempts) {
+    const result = await askGeminiModel(client, model, request);
     if (result.ok || !result.retryable) return result;
-    console.warn(`Gemini ${attempts[i]} busy (attempt ${i + 1}/${attempts.length}): ${result.reason}`);
+    console.warn(`Gemini ${model} unavailable: ${result.reason}`);
+    if (result.keyProblem) quotaHits++;
     last = result;
   }
-  return last;
+  // Only call it a key problem if every model said "quota"; otherwise Google was just busy.
+  return last.ok ? last : { ...last, keyProblem: quotaHits === attempts.length + 1 };
 }
 
 async function askGeminiModel(
