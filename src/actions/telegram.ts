@@ -70,7 +70,8 @@ export async function disconnectTelegramAction(): Promise<ActionState> {
   const user = await requireUser();
   await connectDB();
   await ChannelConnection.updateOne(
-    { userId: new Types.ObjectId(user.id), channel: "telegram" },
+    // Company-bot link only; a staff member's own bot is managed separately.
+    { userId: new Types.ObjectId(user.id), channel: "telegram", "externalIds.kind": { $ne: "own" } },
     {
       $set: { status: "disconnected", statusNote: "Disconnected from the app." },
       $unset: {
@@ -175,7 +176,8 @@ export async function disconnectTelegramBotAction(): Promise<ActionState> {
   await CompanyChannel.deleteOne({ _id: doc._id });
   clearTelegramConfigCache();
   await ChannelConnection.updateMany(
-    { channel: "telegram", status: { $in: ["active", "error"] } },
+    // Only links to the company bot; staff members' own bots keep working.
+    { channel: "telegram", "externalIds.kind": { $ne: "own" }, status: { $in: ["active", "error"] } },
     { $set: { status: "disconnected", statusNote: "The company bot was removed by an administrator." } },
   );
   await audit(admin, "telegram.bot-disconnected", { type: "settings", id: "telegram" });
