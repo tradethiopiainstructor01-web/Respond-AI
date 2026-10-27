@@ -1,7 +1,7 @@
 import "server-only";
 import { providerLabel } from "../env";
 import { getUserAIKey, setUserAIKeyStatus } from "./user-key";
-import { buildInstructions, buildUserMessage, type HistoryEntry, type KnowledgeEntry, type StaffContext } from "./prompt";
+import { buildInstructions, buildUserMessage, isNewConversation, type HistoryEntry, type KnowledgeEntry, type StaffContext } from "./prompt";
 import { askGemini, askOpenAI } from "./providers";
 import type { Channel } from "../constants";
 
@@ -65,6 +65,7 @@ export async function generateReply(args: {
         staffName: args.staff.name,
         history: args.history,
         text: args.text,
+        newConversation: isNewConversation(args.history),
       }),
     };
     const result = key.provider === "gemini" ? await askGemini(request) : await askOpenAI(request);

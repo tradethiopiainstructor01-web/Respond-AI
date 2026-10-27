@@ -7,6 +7,7 @@ import { handleIncoming } from "../ai/pipeline";
 import { normalizeIdentifier } from "../ai/exceptions";
 import { getBusinessConnectionWith, requireTelegramConfig, sendMessageWith, TelegramError } from "./api";
 import { hashLinkCode } from "./link";
+import { buildWelcome } from "../ai/welcome";
 import type { TgBusinessConnection, TgMessage, TgUpdate } from "./types";
 import { ChannelConnection, externalIdsOf } from "@/models/ChannelConnection";
 import { Message } from "@/models/Message";
@@ -78,7 +79,6 @@ async function onBotChatMessage(msg: TgMessage, bot: BotCtx): Promise<void> {
   // A staff member's own bot.
   const conn = await ChannelConnection.findOne(scope(bot)).lean<LeanConnection>();
   if (!conn) return;
-  const staff = await User.findById(conn.userId, { name: 1 }).lean();
 
   if (String(msg.from.id) === ids(conn).telegramUserId) {
     await reply(
@@ -88,8 +88,20 @@ async function onBotChatMessage(msg: TgMessage, bot: BotCtx): Promise<void> {
   }
 
   if (command === "/start") {
-    const name = staff?.name ?? "our team";
-    await reply(`Hello! 👋 You're chatting with ${name}'s assistant at TradeEthiopia Group. How can I help you?\n\nሰላም! እንዴት ልረዳዎት እችላለሁ?`);
+    const welcome = await buildWelcome(conn.userId);
+    await reply(welcome);
+    // Saved as the start of the conversation, so the AI won't introduce itself again.
+    await Message.create({
+      userId: conn.userId,
+      channel: "telegram",
+      externalMessageId: `bot${ids(conn).botId}:${msg.chat.id}:${msg.message_id}:welcome`,
+      from: normalizeIdentifier(String(msg.chat.id)),
+      fromName: chatName(msg),
+      text: welcome,
+      direction: "out",
+    }).catch((err) => {
+      if ((err as { code?: number }).code !== 11000) throw err;
+    });
     return;
   }
 
