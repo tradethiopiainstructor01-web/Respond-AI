@@ -15,9 +15,10 @@ export default async function ChannelCatalogPage() {
   const telegramConfig = await getTelegramConfig();
 
   await connectDB();
-  const [telegram, companyAccounts] = await Promise.all([
+  const [telegram, companyAccounts, gmail] = await Promise.all([
     ChannelConnection.findOne({ userId: new Types.ObjectId(user.id), channel: "telegram" }).lean(),
     CompanyChannel.find({ channel: { $in: ["whatsapp", "facebook", "instagram"] } }, { channel: 1, assignedUserId: 1 }).lean(),
+    ChannelConnection.findOne({ userId: new Types.ObjectId(user.id), channel: "email", "externalIds.provider": "gmail" }).lean(),
   ]);
 
   const tg = externalIdsOf(telegram);
@@ -98,10 +99,11 @@ export default async function ChannelCatalogPage() {
     {
       key: "gmail",
       name: "Gmail",
-      description: "Connect your work Gmail with Google sign-in. Replies go in the same email thread.",
+      description: "Sign in with Google. Your assistant drafts replies to new emails in the same thread; you check them and send.",
       category: "email",
-      state: "coming-soon",
-      note: "Personal account",
+      href: "/connections/gmail",
+      state: !gmail ? "available" : gmail.status === "active" ? "connected" : "attention",
+      note: gmail ? externalIdsOf(gmail).email ?? "Gmail" : "Personal account",
     },
     {
       key: "email",

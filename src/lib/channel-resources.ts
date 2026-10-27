@@ -8,6 +8,11 @@ export const TELEGRAM_RESOURCES: Resource[] = [
   { label: "Telegram Premium", href: "https://telegram.org/faq_premium" },
 ];
 
+export const GMAIL_RESOURCES: Resource[] = [
+  { label: "See which apps can access your Google account", href: "https://myaccount.google.com/connections" },
+  { label: "Gmail API overview", href: "https://developers.google.com/workspace/gmail/api/guides" },
+];
+
 export const WHATSAPP_RESOURCES: Resource[] = [
   { label: "Everything you need to know about the WhatsApp Cloud API", href: "https://developers.facebook.com/docs/whatsapp/cloud-api/get-started" },
   { label: "WhatsApp pricing", href: "https://developers.facebook.com/docs/whatsapp/pricing" },

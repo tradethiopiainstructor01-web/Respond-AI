@@ -73,7 +73,11 @@ export default async function MessagesPage({ searchParams }: PageProps<"/message
               <li key={String(m._id)} className="card">
                 <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
                   <Badge color="navy">{CHANNEL_LABELS[m.channel]}</Badge>
-                  {m.direction === "out" ? <Badge>Sent by you</Badge> : badge ? <Badge color={badge.color}>{badge.label}</Badge> : null}
+                  {m.direction === "out" ? (
+                    <Badge>Sent by you</Badge>
+                  ) : badge ? (
+                    <Badge color={badge.color}>{m.channel === "email" && m.handledBy === "ai" ? "AI draft saved" : badge.label}</Badge>
+                  ) : null}
                   {m.handledBy === "needs-human" && m.followUpDone ? <Badge color="green">Followed up</Badge> : null}
                   <span>{m.fromName ? `${m.fromName} (${m.from})` : m.from}</span>
                   <span className="ml-auto">{formatDateTime(m.createdAt)}</span>
@@ -81,7 +85,9 @@ export default async function MessagesPage({ searchParams }: PageProps<"/message
                 <p className="mt-2 text-sm whitespace-pre-line">{m.text}</p>
                 {m.aiReply ? (
                   <div className="mt-3 rounded-lg border-l-4 border-gold-500 bg-gold-100/50 px-3 py-2 text-sm">
-                    <p className="mb-1 text-xs font-semibold text-gold-600">Assistant replied</p>
+                    <p className="mb-1 text-xs font-semibold text-gold-600">
+                      {m.channel === "email" ? "Draft saved in Gmail (check and send it there)" : "Assistant replied"}
+                    </p>
                     <p className="whitespace-pre-line">{m.aiReply}</p>
                   </div>
                 ) : m.handledBy === "needs-human" && m.direction === "in" ? (
