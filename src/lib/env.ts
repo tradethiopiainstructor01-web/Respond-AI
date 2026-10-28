@@ -34,6 +34,15 @@ const OpenAISchema = z.object({
     .transform((v) => v || undefined),
 });
 
+const DEFAULT_GEMINI_BACKUPS = [
+  "gemini-3.6-flash",
+  "gemini-flash-lite-latest",
+  "gemini-3.5-flash-lite",
+  "gemini-3.7-flash",
+  "gemini-3.5-flash",
+  "gemini-3.1-flash-lite",
+];
+
 const GeminiSchema = z.object({
   GEMINI_MODEL: z
     .string()
@@ -41,15 +50,15 @@ const GeminiSchema = z.object({
     .optional()
     .transform((v) => v || "gemini-3.8-flash"),
   // Backup models tried in order when the main one is overloaded (comma-separated).
+  // Any models set here are tried first; the built-in backups are always added
+  // after them, so an old or short setting can't make the assistant give up early.
   GEMINI_FALLBACK_MODELS: z
     .string()
     .optional()
-    .transform((v) =>
-      (v?.trim() ? v : "gemini-3.6-flash,gemini-flash-lite-latest,gemini-3.5-flash-lite,gemini-3.7-flash,gemini-3.5-flash,gemini-3.1-flash-lite")
-        .split(",")
-        .map((s) => s.trim())
-        .filter(Boolean),
-    ),
+    .transform((v) => {
+      const configured = (v ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+      return [...new Set([...configured, ...DEFAULT_GEMINI_BACKUPS])];
+    }),
 });
 
 export const openaiModels = () => read("OpenAI", OpenAISchema);
