@@ -30,7 +30,7 @@ export function StaffFields({ values = {}, idPrefix, departments }: { values?: V
       <div>
         <label htmlFor={id("department")} className="label">Department</label>
         <select id={id("department")} name="department" defaultValue={current} className="input">
-          <option value="">— None —</option>
+          <option value="">None (personal use if job title is empty too)</option>
           {current && !departments.includes(current) ? <option value={current}>{current}</option> : null}
           {departments.map((d) => (
             <option key={d} value={d}>{d}</option>

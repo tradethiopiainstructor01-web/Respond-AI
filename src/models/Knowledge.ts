@@ -11,6 +11,8 @@ const KnowledgeSchema = new Schema(
     fileType: { type: String, default: "" }, // pdf | docx | txt
     fileSize: { type: Number, default: 0 }, // bytes
     updatedBy: { type: Schema.Types.ObjectId, ref: "User" },
+    // Empty = company knowledge (admins). Set = that person's own "My knowledge".
+    ownerId: { type: Schema.Types.ObjectId, ref: "User", index: true },
   },
   { timestamps: true, collection: "knowledge" },
 );

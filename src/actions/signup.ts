@@ -14,7 +14,7 @@ export type SignupState = { ok: boolean; message: string } | null;
 export async function signupAction(_prev: SignupState, formData: FormData): Promise<SignupState> {
   const { ok, data, error } = parseForm(SignupSchema, formData);
   if (!ok) return { ok: false, message: error };
-  if (!(await isValidDepartment(data.department))) return { ok: false, message: "Choose your department from the list." };
+  if (data.department && !(await isValidDepartment(data.department))) return { ok: false, message: "Choose your department from the list." };
 
   await connectDB();
   const existing = await User.findOne({ email: data.email }, { approvalStatus: 1 }).lean();

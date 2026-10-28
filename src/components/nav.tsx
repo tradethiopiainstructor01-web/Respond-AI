@@ -9,6 +9,7 @@ const STAFF_LINKS = [
   { href: "/messages", label: "Messages" },
   { href: "/test", label: "Test my assistant" },
   { href: "/connections", label: "Connected apps" },
+  { href: "/knowledge", label: "My knowledge" },
   { href: "/profile", label: "My profile" },
   { href: "/tasks", label: "My tasks" },
   { href: "/exceptions", label: "Exception list" },
@@ -17,7 +18,7 @@ const STAFF_LINKS = [
 const ADMIN_LINKS = [
   { href: "/admin/staff", label: "Staff" },
   { href: "/admin/departments", label: "Departments" },
-  { href: "/admin/knowledge", label: "AI Knowledge Sources" },
+  { href: "/admin/knowledge", label: "Company knowledge" },
   { href: "/admin/telegram", label: "Telegram" },
   { href: "/admin/settings", label: "Global settings" },
   { href: "/admin/logs", label: "Activity log" },

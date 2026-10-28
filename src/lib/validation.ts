@@ -42,7 +42,8 @@ export const SignupSchema = z
   .object({
     name: required("Full name", 120),
     email,
-    department: required("Department", 120),
+    // Empty = personal use (together with an empty job title).
+    department: text(120),
     jobTitle: text(120),
     password: newPassword,
     confirm: z.string(),

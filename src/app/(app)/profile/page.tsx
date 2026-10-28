@@ -6,6 +6,7 @@ import { changeOwnPasswordAction, updateProfileAction } from "@/actions/profile"
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { PageHeader } from "@/components/ui";
 import { AIKeySection } from "@/components/ai-key-section";
+import { isPersonalUser } from "@/lib/ai/mode";
 import { Profile } from "@/models/Profile";
 
 export default async function ProfilePage() {
@@ -28,7 +29,20 @@ export default async function ProfilePage() {
           <div><dt className="text-slate-500">Job title</dt><dd className="font-medium">{user.jobTitle || "—"}</dd></div>
           <div><dt className="text-slate-500">Department</dt><dd className="font-medium">{user.department || "—"}</dd></div>
         </dl>
-        <p className="hint mt-3">Name, job title and department are managed by an administrator.</p>
+        <p className="mt-3 text-sm">
+          Assistant mode:{" "}
+          {isPersonalUser(user) ? (
+            <strong>Personal use</strong>
+          ) : (
+            <strong>TradeEthiopia staff</strong>
+          )}
+          <span className="text-slate-500">
+            {isPersonalUser(user)
+              ? ". No job title or department, so your assistant never mentions TradeEthiopia and only uses My knowledge."
+              : ". Your assistant introduces you at TradeEthiopia and uses company knowledge plus My knowledge."}
+          </span>
+        </p>
+        <p className="hint mt-1">Name, job title and department are managed by an administrator.</p>
       </section>
 
       <section className="card mb-6">

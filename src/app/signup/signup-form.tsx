@@ -45,8 +45,8 @@ export function SignupForm({ departments }: { departments: string[] }) {
       <div className="grid gap-4 sm:grid-cols-2">
         <div>
           <label htmlFor="department" className="label">Department</label>
-          <select id="department" name="department" required defaultValue="" className="input">
-            <option value="" disabled>Choose…</option>
+          <select id="department" name="department" defaultValue="" className="input">
+            <option value="">None (personal use)</option>
             {departments.map((d) => (
               <option key={d} value={d}>{d}</option>
             ))}
@@ -66,6 +66,9 @@ export function SignupForm({ departments }: { departments: string[] }) {
         <label htmlFor="confirm" className="label">Confirm password</label>
         <input id="confirm" name="confirm" type="password" required minLength={10} autoComplete="new-password" className="input" />
       </div>
+      <p className="hint -mt-2">
+        No department and no job title? Your assistant works as a <strong>personal</strong> assistant, without anything about TradeEthiopia.
+      </p>
       <button type="submit" disabled={pending} className="btn btn-primary w-full">
         {pending ? "Creating account…" : "Create account"}
       </button>

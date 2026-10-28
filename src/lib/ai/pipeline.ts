@@ -4,6 +4,7 @@ import { connectDB } from "../db";
 import { getGlobalSettings } from "../settings";
 import { findException, normalizeIdentifier } from "./exceptions";
 import { generateReply, type GeneratedReply } from "./reply";
+import { isPersonalUser } from "./mode";
 import type { HistoryEntry, KnowledgeEntry, StaffContext } from "./prompt";
 import type { Channel } from "../constants";
 import { User } from "@/models/User";
@@ -26,14 +27,18 @@ const MAX_TASKS_IN_PROMPT = 30;
 
 async function loadStaffContext(userId: string) {
   await connectDB();
-  const [user, profile, knowledge] = await Promise.all([
-    User.findById(userId).lean(),
-    Profile.findOne({ userId: new Types.ObjectId(userId) }).lean(),
-    Knowledge.find().sort({ category: 1, title: 1 }).lean(),
-  ]);
+  const owner = new Types.ObjectId(userId);
+  const [user, profile] = await Promise.all([User.findById(userId).lean(), Profile.findOne({ userId: owner }).lean()]);
   if (!user || !user.active) return null;
 
+  // Personal use: only the person's own knowledge. Company mode: company knowledge + their own.
+  const personal = isPersonalUser(user);
+  const knowledge = await Knowledge.find(personal ? { ownerId: owner } : { $or: [{ ownerId: null }, { ownerId: owner }] })
+    .sort({ category: 1, title: 1 })
+    .lean();
+
   const staff: StaffContext = {
+    personal,
     name: user.name,
     jobTitle: user.jobTitle,
     department: user.department,

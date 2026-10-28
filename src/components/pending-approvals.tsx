@@ -39,7 +39,8 @@ export async function PendingApprovals() {
                   <div>
                     <label htmlFor={`dept-${id}`} className="label text-xs">Department</label>
                     <select id={`dept-${id}`} name="department" defaultValue={u.department} className="input py-1.5">
-                      {!departments.some((d) => d.name === u.department) ? <option value={u.department}>{u.department || "—"}</option> : null}
+                      <option value="">None (personal use)</option>
+                      {u.department && !departments.some((d) => d.name === u.department) ? <option value={u.department}>{u.department}</option> : null}
                       {departments.map((d) => (
                         <option key={d.id} value={d.name}>{d.name}</option>
                       ))}

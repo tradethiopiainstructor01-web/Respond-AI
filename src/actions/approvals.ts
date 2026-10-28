@@ -22,8 +22,9 @@ export async function reviewSignupAction(_prev: ActionState, formData: FormData)
   if (!user) return { ok: false, message: "Account not found." };
 
   if (decision === "approve") {
-    const department = String(formData.get("department") ?? user.department);
-    if (!(await isValidDepartment(department, { allowHidden: true }))) return { ok: false, message: "Choose a department." };
+    // Empty department (and no job title) = personal use.
+    const department = String(formData.get("department") ?? user.department ?? "").trim();
+    if (department && !(await isValidDepartment(department, { allowHidden: true }))) return { ok: false, message: "Choose a department." };
     user.department = department;
     user.approvalStatus = "approved";
     user.active = true;
