@@ -3,7 +3,7 @@ import { Types } from "mongoose";
 import { connectDB } from "../db";
 import { audit } from "../audit";
 import { rateLimit } from "../rate-limit";
-import { handleIncoming } from "../ai/pipeline";
+import { handleIncoming, sendTelegramWelcomeOnce, telegramWelcomeFor } from "../ai/pipeline";
 import { normalizeIdentifier } from "../ai/exceptions";
 import { getBusinessConnectionWith, requireTelegramConfig, sendMessageWith, TelegramError } from "./api";
 import { hashLinkCode } from "./link";
@@ -88,6 +88,20 @@ async function onBotChatMessage(msg: TgMessage, bot: BotCtx): Promise<void> {
   }
 
   if (command === "/start") {
+    // Company accounts with the Telegram welcome switched on: send it once (never again).
+    const tw = await telegramWelcomeFor(String(conn.userId));
+    if (tw.applies) {
+      await sendTelegramWelcomeOnce({
+        userId: String(conn.userId),
+        from: normalizeIdentifier(String(msg.chat.id)),
+        fromName: chatName(msg),
+        text: tw.text,
+        // Not `reply`: that hides errors, and a failed welcome must be retried later.
+        send: (text) => sendMessageWith(bot.token, { chatId: msg.chat.id, text }),
+      });
+      return;
+    }
+
     const welcome = await buildWelcome(conn.userId);
     await reply(welcome);
     // Saved as the start of the conversation, so the AI won't introduce itself again.

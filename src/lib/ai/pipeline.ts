@@ -103,6 +103,21 @@ export async function previewIncoming(msg: Omit<IncomingMessage, "externalMessag
   }
 
   const from = normalizeIdentifier(msg.senderIds[0] ?? "");
+
+  // Telegram welcome mode: show what would happen, without sending or saving anything.
+  const settings = await getGlobalSettings();
+  if (msg.channel === "telegram" && settings.telegramWelcome.enabled && !ctx.staff.personal) {
+    const alreadyWelcomed = await Message.exists({ channel: "telegram", externalMessageId: welcomeMarkerId(msg.userId, from) });
+    return {
+      globalAiEnabled,
+      userAiEnabled: ctx.user.aiEnabled,
+      exception: null,
+      result: alreadyWelcomed
+        ? { reply: null, handledBy: "needs-human", reason: "This contact already got the welcome message. On Telegram the AI doesn't reply after that; you answer personally." }
+        : { reply: settings.telegramWelcome.text, handledBy: "needs-human", reason: "First message from this contact on Telegram: the TradeEthiopia welcome message is sent. After that the AI doesn't reply; you answer personally." },
+    };
+  }
+
   const history = await loadHistory(msg.userId, from);
   // We still generate a preview when the assistant is paused, so staff can
   // try it out before switching it on. The page shows that it wouldn't send.
@@ -117,6 +132,62 @@ export async function previewIncoming(msg: Omit<IncomingMessage, "externalMessag
     text: msg.text,
   });
   return { globalAiEnabled, userAiEnabled: ctx.user.aiEnabled, exception: null, result };
+}
+
+// ---------------------------------------------------------------------------
+// Telegram welcome: each new contact of a TradeEthiopia staff account gets the
+// company welcome message once; after that the AI doesn't reply on Telegram.
+// ---------------------------------------------------------------------------
+
+const welcomeMarkerId = (userId: string, from: string) => `welcome:${userId}:${from}`;
+
+/** Whether the Telegram welcome rules apply to this person (company accounts only, when switched on). */
+export async function telegramWelcomeFor(userId: string): Promise<{ applies: boolean; text: string }> {
+  const [{ aiEnabled, telegramWelcome }, user] = await Promise.all([
+    getGlobalSettings(),
+    (async () => {
+      await connectDB();
+      return User.findById(userId, { jobTitle: 1, department: 1, aiEnabled: 1, active: 1 }).lean();
+    })(),
+  ]);
+  const applies = Boolean(telegramWelcome.enabled && aiEnabled && user?.active && user.aiEnabled && !isPersonalUser(user));
+  return { applies, text: telegramWelcome.text };
+}
+
+/**
+ * Sends the welcome to this contact if they've never had it. The marker is saved
+ * before sending (unique id), so two messages at once can't both trigger it.
+ */
+export async function sendTelegramWelcomeOnce(args: {
+  userId: string;
+  from: string;
+  fromName: string;
+  text: string;
+  send: (text: string) => Promise<unknown>;
+}): Promise<"sent" | "already" | "failed"> {
+  const markerId = welcomeMarkerId(args.userId, args.from);
+  try {
+    await Message.create({
+      userId: args.userId,
+      channel: "telegram",
+      externalMessageId: markerId,
+      from: args.from,
+      fromName: args.fromName,
+      text: args.text,
+      direction: "out",
+    });
+  } catch (err) {
+    if ((err as { code?: number }).code === 11000) return "already";
+    throw err;
+  }
+  try {
+    await args.send(args.text);
+    return "sent";
+  } catch (err) {
+    console.error("sending Telegram welcome failed", err);
+    await Message.deleteOne({ channel: "telegram", externalMessageId: markerId }); // try again next time
+    return "failed";
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -142,8 +213,8 @@ export async function handleIncoming(
   // 1–2. Owner exists and the assistant is switched on (globally and for them).
   const ctx = await loadStaffContext(msg.userId);
   if (!ctx) return { status: "disabled" };
-  const { aiEnabled: globalOn } = await getGlobalSettings();
-  if (!globalOn || !ctx.user.aiEnabled) return { status: "disabled" };
+  const settings = await getGlobalSettings();
+  if (!settings.aiEnabled || !ctx.user.aiEnabled) return { status: "disabled" };
 
   // 3. Deduplicate: the unique index on (channel, externalMessageId) makes
   //    this insert fail if we've already seen the message.
@@ -168,6 +239,28 @@ export async function handleIncoming(
   if (await findException(msg.userId, msg.channel, msg.senderIds)) {
     await Message.updateOne({ _id: doc._id }, { handledBy: "skipped-exception" });
     return { status: "skipped-exception" };
+  }
+
+  // Telegram welcome mode (company accounts): welcome once, then no AI replies.
+  if (msg.channel === "telegram" && settings.telegramWelcome.enabled && !ctx.staff.personal) {
+    const result = await sendTelegramWelcomeOnce({
+      userId: msg.userId,
+      from,
+      fromName: msg.senderName,
+      text: settings.telegramWelcome.text,
+      send,
+    });
+    const note =
+      result === "sent"
+        ? "First message from this contact: the TradeEthiopia welcome message was sent. AI replies are off on Telegram; please answer personally."
+        : result === "failed"
+          ? "The welcome message couldn't be sent. Please answer personally."
+          : "This contact already received the welcome message. AI replies are off on Telegram; please answer personally.";
+    await Message.updateOne(
+      { _id: doc._id },
+      { handledBy: "needs-human", note, aiReply: result === "sent" ? settings.telegramWelcome.text : "" },
+    );
+    return result === "sent" ? { status: "replied", handledBy: "needs-human" } : result === "failed" ? { status: "send-failed" } : { status: "no-reply" };
   }
 
   // 5–7. Build the prompt and ask the AI. Unsure → the AI's own "let me
