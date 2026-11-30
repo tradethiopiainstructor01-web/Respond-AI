@@ -88,17 +88,10 @@ async function onBotChatMessage(msg: TgMessage, bot: BotCtx): Promise<void> {
   }
 
   if (command === "/start") {
-    // Company accounts with the Telegram welcome switched on: send it once (never again).
+    // Company accounts with the Telegram welcome switched on: always send the fixed message.
     const tw = await telegramWelcomeFor(String(conn.userId));
     if (tw.applies) {
-      await sendTelegramWelcomeOnce({
-        userId: String(conn.userId),
-        from: normalizeIdentifier(String(msg.chat.id)),
-        fromName: chatName(msg),
-        text: tw.text,
-        // Not `reply`: that hides errors, and a failed welcome must be retried later.
-        send: (text) => sendMessageWith(bot.token, { chatId: msg.chat.id, text }),
-      });
+      await sendMessageWith(bot.token, { chatId: msg.chat.id, text: tw.text }).catch(logSendError);
       return;
     }
 

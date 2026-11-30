@@ -2,22 +2,60 @@ import "server-only";
 import { connectDB } from "./db";
 import { Settings } from "@/models/Settings";
 
-export const DEFAULT_TELEGRAM_WELCOME = `Welcome to TradeEthiopia!
+export const DEFAULT_TELEGRAM_WELCOME = `🌍 WELCOME TO TRADEETHIOPIA GROUP!
 
-To find international buyers/suppliers : tradethiopia.com
+Connecting Marketplace, Empowering Business
 
-To attend our trainings : tesbinn.com
+Thank you for connecting with us! 🤝
 
-To attend our local & international expos : ethiointernationalexpo.com
-For our business Tv & radio programs : tradeethiopiabusinesstv.com
+We help businesses, entrepreneurs, exporters, importers, and professionals access local and international business opportunities.
 
-For TradeEthiopia agent assistant :
-https://t.me/TradeEthiopiaGroupSalesBot
-Linkedin : linkedin.com/company/tradeethiopia/
-Twitter : x.com/trade_ethiopia?t=3-KMZLyDiH52mkoOExg1ag&s=09
-Facebook : facebook.com/tradeethiopian?mibextid=vk8aRt
+🚀 EXPLORE OUR SERVICES
 
-YouTube: https://youtu.be/QU0KZx7mOdQ?si=f1_shSGT7QkK9P7l`;
+🛒 B2B & E-Commerce Marketplace
+Find international buyers, suppliers, products, and business opportunities.
+🌐 https://tradethiopia.com
+
+🎓 TESBINN – Business & Innovation Training
+Develop your skills in Import-Export, Coffee Cupping, AI for Business, Digital Marketing, Logistics, and more.
+🌐 https://tesbinn.com
+
+🌎 Ethio-International Expo
+Participate in local and international exhibitions, trade missions, and B2B networking events.
+🌐 https://ethiointernationalexpo.com
+
+📺 TradEx TV & Radio
+Discover business news, interviews, market insights, and international trade opportunities.
+🌐 https://tradextv.com
+
+📲 CONNECT WITH US
+
+🔹 LinkedIn: https://linkedin.com/company/tradeethiopia/
+
+🔹 X (Twitter): https://x.com/trade_ethiopia
+
+🔹 Facebook: https://facebook.com/tradeethiopian
+
+🔹 YouTube: https://youtu.be/QU0KZx7mOdQ
+
+🏆 Celebrating Our 10th Anniversary – April 2027!
+
+💬 How can we assist you today?
+
+Please tell us whether you are interested in:
+
+1. Importing or Exporting
+2. Business Training
+3. International Buyers & Suppliers
+4. Exhibitions & Trade Missions
+5. Business Consultancy
+6. E-Commerce Subscription
+7. Coffee & Machinery
+
+Our team will be happy to assist you.
+
+TradeEthiopia Group
+🌍 Connecting Marketplace, Empowering Business`;
 
 export type GlobalSettings = {
   aiEnabled: boolean;

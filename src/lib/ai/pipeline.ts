@@ -107,14 +107,11 @@ export async function previewIncoming(msg: Omit<IncomingMessage, "externalMessag
   // Telegram welcome mode: show what would happen, without sending or saving anything.
   const settings = await getGlobalSettings();
   if (msg.channel === "telegram" && settings.telegramWelcome.enabled && !ctx.staff.personal) {
-    const alreadyWelcomed = await Message.exists({ channel: "telegram", externalMessageId: welcomeMarkerId(msg.userId, from) });
     return {
       globalAiEnabled,
       userAiEnabled: ctx.user.aiEnabled,
       exception: null,
-      result: alreadyWelcomed
-        ? { reply: null, handledBy: "needs-human", reason: "This contact already got the welcome message. On Telegram the AI doesn't reply after that; you answer personally." }
-        : { reply: settings.telegramWelcome.text, handledBy: "needs-human", reason: "First message from this contact on Telegram: the TradeEthiopia welcome message is sent. After that the AI doesn't reply; you answer personally." },
+      result: { reply: settings.telegramWelcome.text, handledBy: "needs-human", reason: "Telegram welcome mode is on: this fixed message is sent for every incoming message." },
     };
   }
 
@@ -241,26 +238,26 @@ export async function handleIncoming(
     return { status: "skipped-exception" };
   }
 
-  // Telegram welcome mode (company accounts): welcome once, then no AI replies.
+  // Telegram welcome mode (company accounts): send the fixed welcome message
+  // on EVERY incoming message (not just the first one).
   if (msg.channel === "telegram" && settings.telegramWelcome.enabled && !ctx.staff.personal) {
-    const result = await sendTelegramWelcomeOnce({
-      userId: msg.userId,
-      from,
-      fromName: msg.senderName,
-      text: settings.telegramWelcome.text,
-      send,
-    });
+    const welcomeText = settings.telegramWelcome.text;
+    let sendResult: "sent" | "failed" = "sent";
+    try {
+      await send(welcomeText);
+    } catch (err) {
+      console.error("sending Telegram welcome failed", err);
+      sendResult = "failed";
+    }
     const note =
-      result === "sent"
-        ? "First message from this contact: the TradeEthiopia welcome message was sent. AI replies are off on Telegram; please answer personally."
-        : result === "failed"
-          ? "The welcome message couldn't be sent. Please answer personally."
-          : "This contact already received the welcome message. AI replies are off on Telegram; please answer personally.";
+      sendResult === "sent"
+        ? "TradeEthiopia welcome message sent."
+        : "The welcome message couldn't be sent. Please answer personally.";
     await Message.updateOne(
       { _id: doc._id },
-      { handledBy: "needs-human", note, aiReply: result === "sent" ? settings.telegramWelcome.text : "" },
+      { handledBy: "needs-human", note, aiReply: sendResult === "sent" ? welcomeText : "" },
     );
-    return result === "sent" ? { status: "replied", handledBy: "needs-human" } : result === "failed" ? { status: "send-failed" } : { status: "no-reply" };
+    return sendResult === "sent" ? { status: "replied", handledBy: "needs-human" } : { status: "send-failed" };
   }
 
   // 5–7. Build the prompt and ask the AI. Unsure → the AI's own "let me
