@@ -106,12 +106,12 @@ export async function previewIncoming(msg: Omit<IncomingMessage, "externalMessag
 
   // Telegram welcome mode: show what would happen, without sending or saving anything.
   const settings = await getGlobalSettings();
-  if (msg.channel === "telegram" && settings.telegramWelcome.enabled && !ctx.staff.personal) {
+  if (msg.channel === "telegram" && settings.telegramWelcome.enabled) {
     return {
       globalAiEnabled,
       userAiEnabled: ctx.user.aiEnabled,
       exception: null,
-      result: { reply: settings.telegramWelcome.text, handledBy: "needs-human", reason: "Telegram welcome mode is on: this fixed message is sent for every incoming message." },
+      result: { reply: settings.telegramWelcome.text, handledBy: "needs-human", reason: "Telegram welcome mode is on: this fixed message is sent for every incoming message, even when AI is turned off." },
     };
   }
 
@@ -138,16 +138,16 @@ export async function previewIncoming(msg: Omit<IncomingMessage, "externalMessag
 
 const welcomeMarkerId = (userId: string, from: string) => `welcome:${userId}:${from}`;
 
-/** Whether the Telegram welcome rules apply to this person (company accounts only, when switched on). */
+/** Whether the Telegram welcome rules apply to this person (applies even when AI is turned off). */
 export async function telegramWelcomeFor(userId: string): Promise<{ applies: boolean; text: string }> {
-  const [{ aiEnabled, telegramWelcome }, user] = await Promise.all([
+  const [{ telegramWelcome }, user] = await Promise.all([
     getGlobalSettings(),
     (async () => {
       await connectDB();
-      return User.findById(userId, { jobTitle: 1, department: 1, aiEnabled: 1, active: 1 }).lean();
+      return User.findById(userId, { active: 1 }).lean();
     })(),
   ]);
-  const applies = Boolean(telegramWelcome.enabled && aiEnabled && user?.active && user.aiEnabled && !isPersonalUser(user));
+  const applies = Boolean(telegramWelcome.enabled && user?.active);
   return { applies, text: telegramWelcome.text };
 }
 
@@ -207,11 +207,12 @@ export async function handleIncoming(
   msg: IncomingMessage,
   send: (reply: string) => Promise<void>,
 ): Promise<HandleOutcome> {
-  // 1–2. Owner exists and the assistant is switched on (globally and for them).
+  // 1–2. Owner exists and is active. Telegram welcome mode runs even if AI is turned off.
   const ctx = await loadStaffContext(msg.userId);
   if (!ctx) return { status: "disabled" };
   const settings = await getGlobalSettings();
-  if (!settings.aiEnabled || !ctx.user.aiEnabled) return { status: "disabled" };
+  const isTelegramWelcome = msg.channel === "telegram" && settings.telegramWelcome.enabled;
+  if (!isTelegramWelcome && (!settings.aiEnabled || !ctx.user.aiEnabled)) return { status: "disabled" };
 
   // 3. Deduplicate: the unique index on (channel, externalMessageId) makes
   //    this insert fail if we've already seen the message.
@@ -238,9 +239,9 @@ export async function handleIncoming(
     return { status: "skipped-exception" };
   }
 
-  // Telegram welcome mode (company accounts): send the fixed welcome message
-  // on EVERY incoming message (not just the first one).
-  if (msg.channel === "telegram" && settings.telegramWelcome.enabled && !ctx.staff.personal) {
+  // Telegram welcome mode: send the fixed welcome message on EVERY incoming
+  // message (even when AI is turned off).
+  if (isTelegramWelcome) {
     const welcomeText = settings.telegramWelcome.text;
     let sendResult: "sent" | "failed" = "sent";
     try {
